@@ -137,10 +137,18 @@ pub fn parse(text: &str) -> Vec<LyricLine> {
     } else {
         timed
             .into_iter()
-            .map(|(time, text, words)| LyricLine {
-                text: text.into(),
-                time,
-                words: Rc::new(VecModel::from(words)).into(),
+            .map(|(time, text, mut words)| {
+                // Negative times are reserved for plain lyrics in the player.
+                // A synchronized timestamp shifted before the start begins at zero.
+                for word in &mut words {
+                    word.time = word.time.max(0.0);
+                    word.end_time = word.end_time.max(0.0);
+                }
+                LyricLine {
+                    text: text.into(),
+                    time: time.max(0.0),
+                    words: Rc::new(VecModel::from(words)).into(),
+                }
             })
             .collect()
     }
@@ -172,6 +180,17 @@ mod tests {
         let lines = parse("[offset:-500]\n[00:01.00][00:03.00]Repeat");
         assert_eq!(lines[0].time, 500.0);
         assert_eq!(lines[1].time, 2500.0);
+    }
+    #[test]
+    fn negative_offset_keeps_synced_lyrics_and_seek_times_valid() {
+        let lines = parse("[offset:-1500]\n[00:01.00]First <00:01.20>words\n[00:03.00]Next");
+        assert_eq!(lines[0].time, 0.0);
+        assert_eq!(lines[1].time, 1500.0);
+        assert_eq!(active(&lines, 0.0), 0);
+        assert_eq!(active(&lines, 1500.0), 1);
+        let first_word = lines[0].words.row_data(0).unwrap();
+        assert_eq!(first_word.time, 0.0);
+        assert_eq!(first_word.end_time, 0.0);
     }
     #[test]
     fn repeated_lines_shift_word_markers_and_blank_rows_end_last_word() {
