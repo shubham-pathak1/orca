@@ -23,16 +23,7 @@ pub fn import_library(source_db: &Path, destination: &Path) -> Result<(), String
     if database.exists() {
         return Ok(());
     }
-    let source = Connection::open_with_flags(source_db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| e.to_string())?;
-    source
-        .busy_timeout(Duration::from_secs(5))
-        .map_err(|e| e.to_string())?;
-    let temporary = destination.join("orca.import.tmp");
-    source
-        .backup(rusqlite::DatabaseName::Main, &temporary, None)
-        .map_err(|e| e.to_string())?;
-    fs::rename(temporary, database).map_err(|e| e.to_string())
+    backup_library(source_db, &database)
 }
 
 pub fn prepare_data_dir(data_dir: &str) -> Result<(), String> {
@@ -43,21 +34,29 @@ pub fn prepare_data_dir(data_dir: &str) -> Result<(), String> {
     if !database.exists() || backup.exists() {
         return Ok(());
     }
-    let source = Connection::open_with_flags(&database, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+    backup_library(&database, &backup)
+}
+
+fn backup_library(source_db: &Path, destination: &Path) -> Result<(), String> {
+    let source = Connection::open_with_flags(source_db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| e.to_string())?;
     source
         .busy_timeout(Duration::from_secs(5))
         .map_err(|e| e.to_string())?;
-    let temporary = directory.join(format!("orca.pre-qt-backup.{}.tmp", std::process::id()));
+    let temporary = tempfile::Builder::new()
+        .prefix("orca-backup-")
+        .suffix(".tmp")
+        .tempfile_in(destination.parent().ok_or("Missing backup directory")?)
+        .map_err(|e| e.to_string())?
+        .into_temp_path();
     source
         .backup(rusqlite::DatabaseName::Main, &temporary, None)
         .map_err(|e| e.to_string())?;
-    if backup.exists() {
-        fs::remove_file(temporary).map_err(|e| e.to_string())?;
-    } else {
-        fs::rename(temporary, backup).map_err(|e| e.to_string())?;
+    match temporary.persist_noclobber(destination) {
+        Ok(()) => Ok(()),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error.to_string()),
     }
-    Ok(())
 }
 
 pub fn new_backend(data_dir: &str, audio: bool) -> Result<Box<Backend>, String> {
@@ -100,4 +99,43 @@ pub fn new_backend(data_dir: &str, audio: bool) -> Result<Box<Backend>, String> 
         session_lyrics: Mutex::new(super::media::lyrics::SessionLyrics::default()),
         group_cache: RefCell::new(std::collections::HashMap::new()),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_backups_preserve_the_database_already_published() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("source.db");
+        let destination = directory.path().join("orca.db");
+        Connection::open(&source)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE library (title TEXT); INSERT INTO library VALUES ('source');",
+            )
+            .unwrap();
+        Connection::open(&destination)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE library (title TEXT); INSERT INTO library VALUES ('existing');",
+            )
+            .unwrap();
+
+        // Both callers have already passed the startup existence check.
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| backup_library(&source, &destination));
+            let second = scope.spawn(|| backup_library(&source, &destination));
+            first.join().unwrap().unwrap();
+            second.join().unwrap().unwrap();
+        });
+
+        let title: String = Connection::open(&destination)
+            .unwrap()
+            .query_row("SELECT title FROM library", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(title, "existing");
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 2);
+    }
 }
