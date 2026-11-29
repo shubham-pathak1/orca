@@ -170,6 +170,9 @@ pub(super) fn run<F: Fn(&str, u64)>(
             }
         });
         if let Some(command) = command {
+            if command.is_stale_seek(player.path.as_deref()) {
+                continue;
+            }
             let error_action = match &command {
                 AudioCommand::Play(_) | AudioCommand::PlayCrossfade(..) => "play",
                 AudioCommand::LoadPaused(..) => "restore",
@@ -217,9 +220,13 @@ pub(super) fn run<F: Fn(&str, u64)>(
                     state.is_playing = false;
                     Ok(())
                 }
-                AudioCommand::Resume | AudioCommand::Seek(_) | AudioCommand::ClearQueued => {
+                AudioCommand::Resume
+                | AudioCommand::Seek(_)
+                | AudioCommand::SeekTrack { .. }
+                | AudioCommand::ClearQueued => {
                     let position = match command {
                         AudioCommand::Seek(value) => value.as_millis() as u64,
+                        AudioCommand::SeekTrack { position, .. } => position.as_millis() as u64,
                         _ => player.position(),
                     };
                     let playing = matches!(command, AudioCommand::Resume) || player.playing;

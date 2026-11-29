@@ -32,12 +32,20 @@ pub struct OutputStatus {
 pub enum PlaybackCommand {
     Play(String),
     QueueNext(String),
-    LoadPaused { path: String, position_ms: u64 },
+    LoadPaused {
+        path: String,
+        position_ms: u64,
+    },
     Pause,
     Resume,
     Stop,
     ClearQueued,
     Seek(u64),
+    SeekTrack {
+        path: String,
+        position_ms: u64,
+        clear_queued: bool,
+    },
     Volume(f32),
     ReplayGain(bool),
 }

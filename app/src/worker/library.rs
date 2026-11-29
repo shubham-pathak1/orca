@@ -225,18 +225,24 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             startup_restore = None;
                         }
                     }
-                    Request::Seek(value) if audio => {
-                        if !value.is_finite() {
+                    Request::Seek { path, position_ms } if audio => {
+                        if !position_ms.is_finite() {
                             return Err("Invalid seek position".into());
                         }
-                        cancel_preload(
-                            &mut playback.preloaded,
-                            &mut playback.planned_navigation,
-                            || backend.playback_command(PlaybackCommand::ClearQueued),
-                        )?;
-                        backend.playback_command(PlaybackCommand::Seek(
-                            value.clamp(0.0, 86_400_000.0) as u64,
-                        ))?;
+                        let snapshot = backend.snapshot()?;
+                        if snapshot.path == path {
+                            let clear_queued = snapshot.transitioned == playback.transitioned
+                                && !playback.preloaded.is_empty();
+                            backend.playback_command(PlaybackCommand::SeekTrack {
+                                path,
+                                position_ms: position_ms.clamp(0.0, 86_400_000.0) as u64,
+                                clear_queued,
+                            })?;
+                            if clear_queued {
+                                playback.preloaded.clear();
+                                playback.planned_navigation = None;
+                            }
+                        }
                     }
                     Request::Volume(value) if audio => {
                         backend.playback_command(PlaybackCommand::Volume(

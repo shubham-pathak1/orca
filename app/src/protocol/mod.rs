@@ -13,7 +13,10 @@ pub enum Request {
     Play(String, bool, Query),
     Collection(CollectionAction, Query),
     Command(PlayerAction),
-    Seek(f64),
+    Seek {
+        path: String,
+        position_ms: f64,
+    },
     Volume(f64),
     Folder(String),
     FolderPreview {

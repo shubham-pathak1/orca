@@ -89,6 +89,11 @@ pub enum AudioCommand {
     Pause,
     Resume,
     Seek(Duration),
+    SeekTrack {
+        path: String,
+        position: Duration,
+        clear_queued: bool,
+    },
     Stop,
     Shutdown,
     SetVolume(f32),
@@ -102,9 +107,27 @@ pub enum AudioCommand {
     UpdateMetadata(String, u64, u64),
 }
 
+impl AudioCommand {
+    fn is_stale_seek(&self, current_path: Option<&str>) -> bool {
+        matches!(self, Self::SeekTrack { path, .. } if Some(path.as_str()) != current_path)
+    }
+}
+
 #[cfg(test)]
 mod error_reporting_tests {
     use super::*;
+    #[test]
+    fn targeted_seek_expires_when_the_active_track_changes() {
+        let seek = AudioCommand::SeekTrack {
+            path: "first.flac".into(),
+            position: Duration::from_secs(10),
+            clear_queued: true,
+        };
+        assert!(!seek.is_stale_seek(Some("first.flac")));
+        assert!(seek.is_stale_seek(Some("next.flac")));
+        assert!(seek.is_stale_seek(None));
+    }
+
     #[test]
     fn decode_failure_stops_playback_and_reports_repeated_attempts() {
         let state = Arc::new(Mutex::new(PlaybackState {

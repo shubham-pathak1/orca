@@ -99,6 +99,11 @@ impl Backend {
             "resume" => PlaybackCommand::Resume,
             "stop" => PlaybackCommand::Stop,
             "clear-queued" => PlaybackCommand::ClearQueued,
+            "seek" if !path.is_empty() => PlaybackCommand::SeekTrack {
+                path: path.into(),
+                position_ms: value.clamp(0.0, 86_400_000.0) as u64,
+                clear_queued: false,
+            },
             "seek" => PlaybackCommand::Seek(value.clamp(0.0, 86_400_000.0) as u64),
             "volume" => PlaybackCommand::Volume(value.clamp(0.0, 1.0) as f32),
             _ => return Err("Unknown audio command".into()),
@@ -138,6 +143,15 @@ impl Backend {
             PlaybackCommand::Seek(value) => {
                 AudioCommand::Seek(Duration::from_millis(value.min(86_400_000)))
             }
+            PlaybackCommand::SeekTrack {
+                path,
+                position_ms,
+                clear_queued,
+            } => AudioCommand::SeekTrack {
+                path,
+                position: Duration::from_millis(position_ms.min(86_400_000)),
+                clear_queued,
+            },
             PlaybackCommand::Volume(value) => {
                 if !value.is_finite() {
                     return Err("Invalid numeric value".into());

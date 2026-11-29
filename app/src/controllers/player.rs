@@ -49,6 +49,10 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>, player: Rc<PlayerMod
             let Some(ui) = weak.upgrade() else {
                 return;
             };
+            let path: String = ui.player().get_now().path.into();
+            if path.is_empty() {
+                return;
+            }
             let duration = ui.player().get_duration();
             let target = target.clamp(
                 0.0,
@@ -61,7 +65,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>, player: Rc<PlayerMod
             {
                 *player.preview.borrow_mut() = Some(SeekPreview {
                     target,
-                    path: ui.player().get_now().path.into(),
+                    path: path.clone(),
                     started: Instant::now(),
                 });
                 ui.player().set_position(target);
@@ -71,7 +75,10 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>, player: Rc<PlayerMod
                 ui.player()
                     .set_elapsed(models::duration(target.max(0.0) as u64).into());
             }
-            let _ = tx.send(Request::Seek(target as f64));
+            let _ = tx.send(Request::Seek {
+                path,
+                position_ms: target as f64,
+            });
         });
     }
     {

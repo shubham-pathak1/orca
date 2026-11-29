@@ -767,16 +767,26 @@ pub(super) fn verify_controller(ui: &OrcaWindow) {
         crate::lyrics::parse("[00:01.00]First line\n[00:02.00]Second line");
     controllers::player::install(ui, tx, player.clone());
 
+    ui.player().set_now(Song {
+        path: "seek-fixture.wav".into(),
+        ..Default::default()
+    });
     ui.player().set_duration(3000.0);
     ui.player().invoke_seek(f32::NAN);
     assert!(rx.try_recv().is_err());
     assert!(player.preview.borrow().is_none());
     ui.player().invoke_seek(9000.0);
-    assert!(matches!(rx.try_recv().unwrap(),Request::Seek(value) if value==3000.0));
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        Request::Seek { path, position_ms } if path == "seek-fixture.wav" && position_ms == 3000.0
+    ));
     assert_eq!(ui.player().get_position(), 3000.0);
     assert_eq!(ui.lyrics().get_active_line(), 1);
     ui.player().invoke_seek(-50.0);
-    assert!(matches!(rx.try_recv().unwrap(),Request::Seek(value) if value==0.0));
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        Request::Seek { path, position_ms } if path == "seek-fixture.wav" && position_ms == 0.0
+    ));
     assert_eq!(ui.player().get_position(), 0.0);
     ui.player().set_output_unprocessed(false);
     ui.player().invoke_volume_changed(f32::INFINITY);

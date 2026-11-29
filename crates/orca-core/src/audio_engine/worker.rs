@@ -212,6 +212,9 @@ where
                 } else {
                     cmd
                 };
+                if cmd.is_stale_seek(current_path.as_deref()) {
+                    continue;
+                }
                 #[cfg(windows)]
                 if let AudioCommand::SetOutput(config) = &cmd {
                     if config.unprocessed {
@@ -309,6 +312,7 @@ where
                     && matches!(
                         &cmd,
                         AudioCommand::Seek(_)
+                            | AudioCommand::SeekTrack { .. }
                             | AudioCommand::LoadPaused(_, _)
                             | AudioCommand::ClearQueued
                             | AudioCommand::SetEqEnabled(_)
@@ -339,6 +343,7 @@ where
                         | AudioCommand::LoadPaused(_, _)
                         | AudioCommand::PlayCrossfade(_, _)
                         | AudioCommand::Seek(_)
+                        | AudioCommand::SeekTrack { .. }
                         | AudioCommand::ClearQueued
                         | AudioCommand::SetEqEnabled(_)
                         | AudioCommand::SetEqGains(_)
@@ -356,6 +361,13 @@ where
                         }
                     }
                 }
+                let clear_queued_on_seek = matches!(
+                    &cmd,
+                    AudioCommand::SeekTrack {
+                        clear_queued: true,
+                        ..
+                    }
+                );
                 match cmd {
                     AudioCommand::PlayQueued(_, _) => {
                         unreachable!("queued starts are normalized above")
@@ -654,14 +666,14 @@ where
                             s.is_playing = true;
                         }
                     }
-                    AudioCommand::Seek(pos) => {
+                    AudioCommand::Seek(pos) | AudioCommand::SeekTrack { position: pos, .. } => {
                         thread_state.lock().unwrap().error.clear();
                         let duration = thread_state
                             .lock()
                             .ok()
                             .map(|state| state.duration_ms)
                             .unwrap_or_default();
-                        let seek_result = if buffered {
+                        let seek_result = if buffered || clear_queued_on_seek {
                             current_path
                                 .as_deref()
                                 .ok_or_else(|| "No current track".to_string())
@@ -703,6 +715,11 @@ where
 
                         match seek_result {
                             Ok(()) => {
+                                if clear_queued_on_seek && !buffered {
+                                    // A queued source may have sent a start event while
+                                    // the sink was being rebuilt for this seek.
+                                    source_generation = source_generation.wrapping_add(1);
+                                }
                                 position_base_ms = pos.as_millis() as u64;
                                 track_started_at = playing.then(Instant::now);
                                 if playing {
