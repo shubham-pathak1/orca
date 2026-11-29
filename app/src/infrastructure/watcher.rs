@@ -17,7 +17,7 @@ impl Changes {
         }
         for root in &self.roots {
             let relevant = event.as_ref().map_or(true, |event| {
-                event.paths.iter().any(|path| inside(path, root))
+                event.need_rescan() || event.paths.iter().any(|path| inside(path, root))
             });
             if relevant {
                 self.dirty
@@ -111,6 +111,21 @@ impl LibraryWatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rescan_notification_without_paths_marks_every_watched_root() {
+        let now = Instant::now();
+        let mut changes = Changes::default();
+        changes.roots.insert(PathBuf::from("first"));
+        changes.roots.insert(PathBuf::from("second"));
+        changes.receive(
+            Ok(Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan)),
+            now,
+        );
+        let mut due = changes.due(now + Duration::from_secs(1));
+        due.sort_unstable();
+        assert_eq!(due, ["first", "second"]);
+    }
     #[test]
     fn changes_are_batched_bounded_and_ignore_reads() {
         let root = PathBuf::from("music");
