@@ -17,6 +17,17 @@ use std::{
     sync::atomic::Ordering,
     time::Duration,
 };
+#[cfg(windows)]
+use {
+    raw_window_handle::{HasWindowHandle, RawWindowHandle},
+    windows_sys::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{
+            GetWindowPlacement, SetWindowPlacement, SW_SHOWMAXIMIZED, SW_SHOWNORMAL,
+            WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+        },
+    },
+};
 
 thread_local! {
     static HOTKEY_DESKTOP: RefCell<Weak<Desktop>> = const { RefCell::new(Weak::new()) };
@@ -75,26 +86,78 @@ struct SavedView {
 
 #[derive(Clone, Copy)]
 struct WindowPlacement {
-    position: PhysicalPosition,
+    position: Option<PhysicalPosition>,
     size: PhysicalSize,
     maximized: bool,
+    #[cfg(windows)]
+    minimized_restore: Option<WINDOWPLACEMENT>,
 }
 
 impl WindowPlacement {
     fn capture(window: &slint::Window) -> Self {
+        #[cfg(windows)]
+        if let Some(placement) = window
+            .with_winit_window(|native| {
+                (native.is_minimized() == Some(true)).then(|| {
+                    let mut placement = WINDOWPLACEMENT {
+                        length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+                        ..Default::default()
+                    };
+                    let restore = win32_handle(native)
+                        .filter(
+                            |&handle| unsafe { GetWindowPlacement(handle, &mut placement) } != 0,
+                        )
+                        .map(|_| restore_minimized_placement(placement));
+                    Self {
+                        position: None,
+                        size: PhysicalSize::new(0, 0),
+                        maximized: restore
+                            .is_some_and(|placement| placement.showCmd == SW_SHOWMAXIMIZED as u32),
+                        minimized_restore: restore,
+                    }
+                })
+            })
+            .flatten()
+        {
+            return placement;
+        }
         Self {
-            position: window.position(),
+            position: Some(window.position()),
             size: window.size(),
             maximized: window.is_maximized(),
+            #[cfg(windows)]
+            minimized_restore: None,
         }
     }
 
     fn restore_bounds(self, window: &slint::Window) {
-        window.set_position(self.position);
+        if let Some(position) = self.position {
+            window.set_position(position);
+        }
         if !self.maximized && self.size.width > 0 && self.size.height > 0 {
             window.set_size(self.size);
         }
     }
+}
+
+#[cfg(windows)]
+fn win32_handle(window: &slint::winit_030::winit::window::Window) -> Option<HWND> {
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+fn restore_minimized_placement(mut placement: WINDOWPLACEMENT) -> WINDOWPLACEMENT {
+    // Keep the native workspace coordinates so Windows can account for the taskbar and monitor.
+    placement.showCmd = if placement.flags & WPF_RESTORETOMAXIMIZED != 0 {
+        SW_SHOWMAXIMIZED as u32
+    } else {
+        SW_SHOWNORMAL as u32
+    };
+    placement.flags = 0;
+    placement
 }
 
 impl SavedView {
@@ -309,20 +372,34 @@ impl Desktop {
         }
         ui.show()?;
         #[cfg(windows)]
-        if saved_view
-            .as_ref()
-            .is_none_or(|view| view.placement.maximized && !view.fullscreen)
         {
-            // Slint applies its preferred size on first show, which can resize an
-            // already maximized Windows window. Maximize after that size is applied.
-            let weak = ui.as_weak();
-            let _ = slint::spawn_local(async move {
-                if let Some(ui) = weak.upgrade() {
-                    if ui.window().winit_window().await.is_ok() {
-                        ui.window().set_maximized(true);
+            let placement = saved_view.as_ref().map(|view| view.placement);
+            if saved_view.as_ref().is_none_or(|view| {
+                !view.fullscreen
+                    && (view.placement.maximized || view.placement.minimized_restore.is_some())
+            }) {
+                // Slint applies its preferred size on first show. Restore native placement
+                // after the new window exists and that initial size has been applied.
+                let weak = ui.as_weak();
+                let _ = slint::spawn_local(async move {
+                    if let Some(ui) = weak.upgrade() {
+                        let Ok(native) = ui.window().winit_window().await else {
+                            return;
+                        };
+                        if let Some(restore) =
+                            placement.and_then(|placement| placement.minimized_restore)
+                        {
+                            if win32_handle(&native).is_some_and(
+                                |handle| unsafe { SetWindowPlacement(handle, &restore) } != 0,
+                            ) {
+                                return;
+                            }
+                        }
+                        ui.window()
+                            .set_maximized(placement.is_none_or(|placement| placement.maximized));
                     }
-                }
-            });
+                });
+            }
         }
 
         let runtime = runtime::start(
@@ -485,6 +562,31 @@ mod tests {
         fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
             Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn minimized_placement_restores_normal_bounds_and_maximized_state() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWMINIMIZED;
+
+        let mut placement = WINDOWPLACEMENT {
+            showCmd: SW_SHOWMINIMIZED as u32,
+            ..Default::default()
+        };
+        placement.rcNormalPosition.left = 100;
+        placement.rcNormalPosition.top = 120;
+        placement.rcNormalPosition.right = 1000;
+        placement.rcNormalPosition.bottom = 720;
+        let windowed = restore_minimized_placement(placement);
+        assert_eq!(windowed.showCmd, SW_SHOWNORMAL as u32);
+        assert_eq!(windowed.rcNormalPosition.left, 100);
+        assert_eq!(windowed.rcNormalPosition.top, 120);
+        assert_eq!(windowed.rcNormalPosition.right, 1000);
+        assert_eq!(windowed.rcNormalPosition.bottom, 720);
+        placement.flags = WPF_RESTORETOMAXIMIZED;
+        let maximized = restore_minimized_placement(placement);
+        assert_eq!(maximized.showCmd, SW_SHOWMAXIMIZED as u32);
+        assert_eq!(maximized.flags, 0);
     }
 
     #[test]
