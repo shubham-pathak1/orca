@@ -1,4 +1,8 @@
 use crate::OrcaWindow;
+use i_slint_core::{
+    lengths::{LogicalRect, LogicalSize},
+    window::WindowInner,
+};
 use slint::{
     winit_030::{
         winit::{
@@ -106,10 +110,28 @@ struct State {
     checked: Option<Instant>,
     occluded: bool,
     minimized: bool,
+    restore_repaint: bool,
     schedule: Schedule,
     trace: Option<Trace>,
 }
 impl State {
+    fn reset_window(&mut self) {
+        self.window_id = None;
+        self.checked = None;
+        self.occluded = false;
+        self.minimized = false;
+        self.restore_repaint = false;
+        self.schedule = Schedule::default();
+    }
+
+    fn repaint_on_restore(&mut self, window: Option<&Window>) {
+        self.restore_repaint = true;
+        self.schedule = Schedule::default();
+        if let Some(window) = window.filter(|_| !self.occluded && !self.minimized) {
+            window.request_redraw();
+        }
+    }
+
     fn finish_trace(&mut self) {
         if let Some(trace) = &mut self.trace {
             if trace.finish().is_err() {
@@ -131,12 +153,15 @@ impl FramePacing {
             checked: None,
             occluded: false,
             minimized: false,
+            restore_repaint: false,
             schedule: Schedule::default(),
             trace: Trace::open(),
         })))
     }
     pub fn attach(&self, ui: &OrcaWindow) {
-        self.0.borrow_mut().ui = Some(ui.as_weak());
+        let mut state = self.0.borrow_mut();
+        state.reset_window();
+        state.ui = Some(ui.as_weak());
     }
 }
 impl CustomApplicationHandler for FramePacing {
@@ -145,13 +170,10 @@ impl CustomApplicationHandler for FramePacing {
         _event_loop: &ActiveEventLoop,
         window_id: WindowId,
         window: Option<&Window>,
-        _slint_window: Option<&slint::Window>,
+        slint_window: Option<&slint::Window>,
         event: &WindowEvent,
     ) -> EventResult {
         let mut state = self.0.borrow_mut();
-        if !state.enabled && state.trace.is_none() {
-            return EventResult::Propagate;
-        }
         if state.window_id.is_none() {
             state.window_id = state
                 .ui
@@ -164,24 +186,39 @@ impl CustomApplicationHandler for FramePacing {
         }
         match event {
             WindowEvent::Destroyed => {
-                state.window_id = None;
-                state.schedule = Schedule::default();
+                state.reset_window();
             }
             WindowEvent::Occluded(occluded) => {
                 state.occluded = *occluded;
-                state.schedule = Schedule::default();
+                state.repaint_on_restore(window);
             }
             WindowEvent::Resized(size) => {
+                let was_minimized = state.minimized;
                 state.minimized = size.width == 0 || size.height == 0;
                 state.schedule = Schedule::default();
                 state.checked = None;
+                if was_minimized || state.minimized {
+                    state.repaint_on_restore(window);
+                }
             }
-            WindowEvent::Moved(_)
-            | WindowEvent::Focused(true)
-            | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::Focused(true) => {
+                state.checked = None;
+                state.repaint_on_restore(window);
+            }
+            WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 state.checked = None;
             }
             WindowEvent::RedrawRequested if !state.occluded && !state.minimized => {
+                if state.restore_repaint
+                    && window.is_some_and(|window| window.is_minimized() != Some(true))
+                    && slint_window.is_some_and(invalidate_surface)
+                {
+                    state.restore_repaint = false;
+                    state.schedule = Schedule::default();
+                }
+                if !state.enabled && state.trace.is_none() {
+                    return EventResult::Propagate;
+                }
                 let now = Instant::now();
                 if state
                     .checked
@@ -266,9 +303,72 @@ impl CustomApplicationHandler for FramePacing {
     }
 }
 
+fn invalidate_surface(window: &slint::Window) -> bool {
+    let size = window.size().to_logical(window.scale_factor());
+    if size.width <= 0.0 || size.height <= 0.0 {
+        return false;
+    }
+    // The software back buffer can survive minimize even when the displayed
+    // client area loses its contents. Redraw damage must include every pixel.
+    WindowInner::from_pub(window)
+        .window_adapter()
+        .renderer()
+        .mark_dirty_region(
+            LogicalRect::from_size(LogicalSize::new(size.width, size.height)).into(),
+        );
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slint::platform::{
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        Platform, PlatformError, WindowAdapter,
+    };
+
+    slint::slint! {
+        export component RestoreFixture inherits Window {
+            preferred-width: 320px;
+            preferred-height: 200px;
+            background: #345678;
+        }
+    }
+
+    #[test]
+    fn restore_invalidates_the_whole_reused_surface() {
+        struct FixturePlatform(Rc<MinimalSoftwareWindow>);
+        impl Platform for FixturePlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+        slint::platform::set_platform(Box::new(FixturePlatform(window.clone()))).unwrap();
+        let ui = RestoreFixture::new().unwrap();
+        window.set_size(slint::PhysicalSize::new(320, 200));
+        ui.show().unwrap();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 320 * 200];
+        let draw = |pixels: &mut [slint::Rgb8Pixel]| {
+            window.window().request_redraw();
+            assert!(window.draw_if_needed(|renderer| {
+                renderer.render(pixels, 320);
+            }));
+        };
+        draw(&mut pixels);
+        let expected = pixels.clone();
+        assert!(expected.iter().all(|pixel| pixel.r == 0x34));
+
+        // A reused surface still reports its old age after the window loses its pixels.
+        pixels.fill(slint::Rgb8Pixel::default());
+        draw(&mut pixels);
+        assert!(pixels.iter().all(|pixel| pixel.r == 0));
+
+        assert!(invalidate_surface(ui.window()));
+        draw(&mut pixels);
+        assert!(pixels == expected);
+    }
 
     #[test]
     fn early_redraws_wait_for_the_full_refresh_interval() {
