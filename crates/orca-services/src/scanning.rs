@@ -4,6 +4,7 @@ use crate::folder_rules::FolderPolicy;
 use orca_core::{db, library, scanner};
 use rusqlite::OptionalExtension;
 use std::{
+    io::ErrorKind,
     path::{Path, PathBuf},
     sync::atomic::Ordering,
     thread,
@@ -109,7 +110,11 @@ fn scan_folder(data_dir: &Path, folder: &Path, state: &ScanState) -> Result<(), 
         if state.cancel.load(Ordering::Acquire) {
             break;
         }
-        let entry = entry.map_err(|e| e.to_string())?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) if error.depth() > 0 && entry_disappeared(&error) => continue,
+            Err(error) => return Err(error.to_string()),
+        };
         if !entry.file_type().is_file()
             || !policy.included(entry.path())
             || !scanner::is_supported_audio_file(entry.path())
@@ -117,7 +122,11 @@ fn scan_folder(data_dir: &Path, folder: &Path, state: &ScanState) -> Result<(), 
             continue;
         }
         let path = entry.path().to_string_lossy().to_string();
-        let metadata = entry.metadata().map_err(|e| e.to_string())?;
+        let metadata = match entry.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) if entry_disappeared(&error) => continue,
+            Err(error) => return Err(error.to_string()),
+        };
         let modified = scanner::modification_time(&metadata);
         let existing = existing_song
             .query_row([&path], |row| {
@@ -206,4 +215,10 @@ fn scan_folder(data_dir: &Path, folder: &Path, state: &ScanState) -> Result<(), 
         tx.commit().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn entry_disappeared(error: &walkdir::Error) -> bool {
+    error
+        .io_error()
+        .is_some_and(|e| e.kind() == ErrorKind::NotFound)
 }
