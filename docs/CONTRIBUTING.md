@@ -34,6 +34,9 @@ cargo run --locked -- --data-dir "C:\path\to\test-profile"
 Use disposable audio files when testing metadata or embedded-cover edits,
 since these operations write to the files.
 
+An explicit `--data-dir` starts with its own library. To import a fixture
+database into a fresh profile, also pass `--library-db "C:\path\to\fixture.db"`.
+
 ## Checks
 
 Run these before opening a pull request:

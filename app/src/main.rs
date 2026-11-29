@@ -41,6 +41,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     result
 }
 
+fn argument_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.windows(2)
+        .find(|pair| pair[0] == flag)
+        .map(|pair| pair[1].as_str())
+}
+
+fn library_import_source(args: &[String], appdata: Option<PathBuf>) -> Option<PathBuf> {
+    if let Some(source) = argument_value(args, "--library-db") {
+        return Some(PathBuf::from(source));
+    }
+    if argument_value(args, "--data-dir").is_none() {
+        return appdata.map(|base| base.join("orca/orca.db"));
+    }
+    None
+}
+
+#[cfg(test)]
+#[test]
+fn explicit_profiles_import_only_an_explicit_library() {
+    let appdata = PathBuf::from("test-appdata");
+    assert_eq!(
+        library_import_source(&[], Some(appdata.clone())),
+        Some(appdata.join("orca/orca.db"))
+    );
+    let isolated = ["--data-dir", "test-profile"].map(str::to_owned);
+    assert!(library_import_source(&isolated, Some(appdata.clone())).is_none());
+    let explicit = ["--data-dir", "test-profile", "--library-db", "test.db"].map(str::to_owned);
+    assert_eq!(
+        library_import_source(&explicit, Some(appdata)),
+        Some(PathBuf::from("test.db"))
+    );
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     #[cfg(windows)]
@@ -77,8 +110,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     selector.select()?;
     eprintln!("Orca renderer: {renderer}");
     let audio = !args.iter().any(|a| a == "--no-audio");
-    let directory = if let Some(path) = args.windows(2).find(|a| a[0] == "--data-dir") {
-        PathBuf::from(&path[1])
+    let directory = if let Some(path) = argument_value(&args, "--data-dir") {
+        PathBuf::from(path)
     } else if let Some(base) = std::env::var_os("LOCALAPPDATA") {
         orca_services::migrate_profile_directory(&PathBuf::from(base))?
     } else if let Some(base) = std::env::var_os("XDG_DATA_HOME") {
@@ -87,15 +120,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/orca-slint")
     };
     std::fs::create_dir_all(&directory)?;
-    // Import the legacy library only when the current profile has no database.
+    // An explicit profile is isolated unless a legacy database is also requested.
     if !media_smoke && !directory.join("orca.db").exists() {
-        let source = args
-            .windows(2)
-            .find(|a| a[0] == "--library-db")
-            .map(|a| PathBuf::from(&a[1]))
-            .or_else(|| {
-                std::env::var_os("APPDATA").map(|base| PathBuf::from(base).join("orca/orca.db"))
-            });
+        let source = library_import_source(&args, std::env::var_os("APPDATA").map(PathBuf::from));
         if let Some(source) = source.filter(|path| path.is_file()) {
             orca_services::import_library(&source, &directory)?;
         }
@@ -117,8 +144,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
     let phantom_hotkey = desktop.register_hotkey();
     desktop.open()?;
-    if let Some(scan) = args.windows(2).find(|a| a[0] == "--scan") {
-        let _ = worker.tx.send(Request::Folder(scan[1].clone()));
+    if let Some(scan) = argument_value(&args, "--scan") {
+        let _ = worker.tx.send(Request::Folder(scan.to_owned()));
     }
     #[cfg(windows)]
     let media_session = if audio {
