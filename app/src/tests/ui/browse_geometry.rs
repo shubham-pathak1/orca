@@ -1,6 +1,73 @@
 use super::*;
 
 #[test]
+fn long_artist_credit_elides_as_one_line_and_keeps_visible_links() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(OffscreenPlatform(window.clone()))).unwrap();
+    let ui = OrcaWindow::new().unwrap();
+    models::install_grid_window(&ui);
+    ui.preferences().set_icon_sidebar(true);
+    ui.preferences().set_grid(true);
+    ui.preferences().set_browse_artwork(true);
+    ui.library().set_columns(6);
+    window.set_size(slint::PhysicalSize::new(1280, 820));
+    let credit = "First Artist, A Second Artist, And Another One";
+    let set_song = |title: &str| {
+        let row: slint::ModelRc<Song> = Rc::new(VecModel::from(vec![Song {
+            title: title.into(),
+            artist: credit.into(),
+            path: "track.wav".into(),
+            ..Default::default()
+        }]))
+        .into();
+        ui.library()
+            .set_song_grid(Rc::new(VecModel::from(vec![row])).into());
+    };
+    set_song("Plain credit");
+    ui.show().unwrap();
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 1280 * 820];
+    let mut render_credit = || {
+        window.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 1280);
+        });
+        pixels
+            .chunks_exact(1280)
+            .skip(288)
+            .take(18)
+            .flat_map(|row| row[76..248].iter().copied())
+            .collect::<Vec<_>>()
+    };
+    let plain_credit = render_credit();
+    assert!(plain_credit.iter().any(|pixel| pixel.r > 100));
+    ui.library().on_artist_names(|_, _| {
+        Rc::new(VecModel::from(
+            [
+                ("First Artist", "First Artist"),
+                (", ", ""),
+                ("A Second Artist", "A Second Artist"),
+                (", And Another One", ""),
+            ]
+            .map(|(text, key)| ArtistCredit {
+                text: text.into(),
+                key: key.into(),
+            })
+            .to_vec(),
+        ))
+        .into()
+    });
+    set_song("Linked credit");
+    assert_eq!(render_credit(), plain_credit);
+    let opened = Rc::new(RefCell::new(String::new()));
+    let observed = opened.clone();
+    ui.library()
+        .on_open_collection(move |_, key, _| *observed.borrow_mut() = key.to_string());
+    click(&window, 85.0, 297.0);
+    assert_eq!(*opened.borrow(), "First Artist");
+    click(&window, 175.0, 297.0);
+    assert_eq!(*opened.borrow(), "A Second Artist");
+}
+
+#[test]
 fn browse_width_tracks_docked_panels_at_each_display_scale() {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
     slint::platform::set_platform(Box::new(OffscreenPlatform(window.clone()))).unwrap();

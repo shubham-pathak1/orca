@@ -10,11 +10,12 @@ component CollectionLink inherits Rectangle {
     in property<string> secondary;
     in property<length> text-size: 14px*PreferencesState.scale;
     in property<color> ink: PreferencesState.table-secondary-ink;
+    in property<bool> paint-label: true;
     forward-focus: focus;
     preferred-width: label.preferred-width;
     clip: true;
     accessible-role: button;
-    accessible-enabled: root.key!="";
+    accessible-enabled: root.key!="" && root.width>0px;
     accessible-label: "Open "+root.kind+": "+root.text;
     accessible-action-default=>{
         root.activate();
@@ -27,7 +28,7 @@ component CollectionLink inherits Rectangle {
         }
     }
     focus:=ActionFocus {
-        enabled: root.key!="" && AppState.focus-layer=="browse";
+        enabled: root.key!="" && root.width>0px && AppState.focus-layer=="browse";
         activated=>{
             root.activate();
         }
@@ -41,6 +42,7 @@ component CollectionLink inherits Rectangle {
         width: parent.width;
         height: parent.height;
         text: root.text;
+        visible: root.paint-label;
         color: pointer.has-hover || focus.has-focus ? PreferencesState.ink : root.ink;
         font-size: root.text-size;
         font-weight: 500;
@@ -56,7 +58,7 @@ component CollectionLink inherits Rectangle {
         background: PreferencesState.ink;
     }
     pointer:=TouchArea {
-        enabled: root.key!="";
+        enabled: root.key!="" && root.width>0px;
         mouse-cursor: MouseCursor.pointer;
         clicked=>{
             root.activate();
@@ -67,7 +69,7 @@ component CollectionLink inherits Rectangle {
             }
         }
     }
-    if PreferencesState.show-tooltips && root.text!="" && root.key!="": Tooltip {
+    if PreferencesState.show-tooltips && root.paint-label && root.text!="" && root.key!="": Tooltip {
         text: @markdown("Open \{root.text}");
     }
 }
@@ -79,14 +81,26 @@ component ArtistLinks inherits Rectangle {
     in property<color> ink: PreferencesState.table-secondary-ink;
     callback context-menu(float,float);
     private property<[ArtistCredit]> names: LibraryState.artist-names(root.credits,root.title);
+    private property<bool> truncated: full-credit.preferred-width>root.width;
     clip: true;
+    full-credit:=Text {
+        width: root.width;
+        height: root.height;
+        visible: root.truncated || root.names.length==0;
+        text: root.credits;
+        color: root.ink;
+        font-size: root.text-size;
+        font-weight: 500;
+        overflow: elide;
+        vertical-alignment: center;
+    }
     HorizontalLayout {
+        width: root.width;
+        height: root.height;
         spacing: 0px;
         alignment: start;
         for credit in root.names: Rectangle {
-            preferred-width: measure.preferred-width;
-            min-width: 0px;
-            horizontal-stretch: 0;
+            width: measure.preferred-width;
             measure:=Text {
                 visible: false;
                 text: credit.text;
@@ -94,16 +108,22 @@ component ArtistLinks inherits Rectangle {
                 font-weight: 500;
             }
             if credit.key!="": CollectionLink {
+                x: 0px;
+                y: 0px;
+                width: clamp(root.width - parent.x,0px,parent.width);
+                height: parent.height;
                 text: credit.text;
                 kind: "artists";
                 key: credit.key;
                 text-size: root.text-size;
                 ink: root.ink;
+                paint-label: !root.truncated;
                 context-menu(x,y)=>{
                     root.context-menu(x,y);
                 }
             }
             if credit.key=="": Text {
+                visible: !root.truncated;
                 text: credit.text;
                 color: root.ink;
                 font-size: root.text-size;
@@ -113,13 +133,8 @@ component ArtistLinks inherits Rectangle {
             }
         }
     }
-    if root.names.length==0: Text {
-        text: root.credits;
-        color: root.ink;
-        font-size: root.text-size;
-        font-weight: 500;
-        overflow: elide;
-        vertical-alignment: center;
+    if PreferencesState.show-tooltips && root.truncated: Tooltip {
+        text: @markdown("\{root.credits}");
     }
 }
 
