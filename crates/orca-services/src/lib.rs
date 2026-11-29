@@ -38,6 +38,7 @@ use std::{
 struct ScanState {
     active: AtomicBool,
     cancel: AtomicBool,
+    reconciliation_commit: Mutex<()>,
     count: AtomicU64,
     revision: AtomicU64,
     error: Mutex<String>,

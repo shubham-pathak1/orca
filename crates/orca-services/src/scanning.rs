@@ -62,6 +62,7 @@ impl Backend {
     }
 
     pub fn cancel_scan(&self) {
+        let _commit = self.scan.reconciliation_commit.lock();
         self.scan.cancel.store(true, Ordering::Release);
     }
 
@@ -197,6 +198,9 @@ fn scan_folder(data_dir: &Path, folder: &Path, state: &ScanState) -> Result<(), 
                 .map_err(|error| error.to_string())?;
             let mut missing = Vec::new();
             for row in rows {
+                if state.cancel.load(Ordering::Acquire) {
+                    return Ok(());
+                }
                 let (path, id) = row.map_err(|error| error.to_string())?;
                 if id <= initial_max_id
                     && !seen_ids.contains(&id)
@@ -210,9 +214,19 @@ fn scan_folder(data_dir: &Path, folder: &Path, state: &ScanState) -> Result<(), 
             missing
         };
         for id in missing {
+            if state.cancel.load(Ordering::Acquire) {
+                return Ok(());
+            }
             db::reconcile_missing_song(&tx, id)?;
         }
-        tx.commit().map_err(|e| e.to_string())?;
+        // Serialize the final cancellation check with the commit decision.
+        let _commit = state
+            .reconciliation_commit
+            .lock()
+            .map_err(|e| e.to_string())?;
+        if !state.cancel.load(Ordering::Acquire) {
+            tx.commit().map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
