@@ -310,7 +310,7 @@ mod windows_session {
             ))?;
             let timer = Timer::default();
             let polling = controls.clone();
-            let mut last: Option<(String, String, String, String, String, bool)> = None;
+            let mut last: Option<(String, String, String, String, Vec<String>, bool)> = None;
             let covers = super::super::media_cover::CoverWorker::new();
             let mut cover_generation = 0u64;
             timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
@@ -318,17 +318,17 @@ mod windows_session {
                     return;
                 };
 
-                let cover = [&song.artwork, &song.artwork_original, &song.artwork_thumb]
+                let paths: Vec<_> = [&song.artwork_thumb, &song.artwork, &song.artwork_original]
                     .into_iter()
-                    .find(|path| !path.is_empty())
-                    .map(|path| path.as_str())
-                    .unwrap_or("");
+                    .filter(|path| !path.is_empty())
+                    .cloned()
+                    .collect();
                 let current = (
                     song.path.clone(),
                     song.title.clone(),
                     song.artist.clone(),
                     song.album.clone(),
-                    cover.to_string(),
+                    paths,
                     playing,
                 );
                 if last.as_ref() == Some(&current) {
@@ -344,12 +344,7 @@ mod windows_session {
                 });
                 if metadata_changed {
                     cover_generation = cover_generation.wrapping_add(1);
-                    let paths = [&song.artwork_thumb, &song.artwork, &song.artwork_original]
-                        .into_iter()
-                        .filter(|path| !path.is_empty())
-                        .cloned()
-                        .collect();
-                    covers.request(cover_generation, paths);
+                    covers.request(cover_generation, current.4.clone());
                 }
                 let result = (|| -> windows::core::Result<()> {
                     polling.SetIsEnabled(!song.path.is_empty())?;
