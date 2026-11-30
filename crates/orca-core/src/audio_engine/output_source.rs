@@ -82,13 +82,121 @@ pub(super) fn normalize(
     } else {
         Box::new(SincSource::new(source, format.rate)?)
     };
-    // Rates already match here. Rodio only needs to perform channel mapping,
-    // with a stable per-track format rather than its empty queue's defaults.
+    if format.channels <= 2 && source.channels() > format.channels {
+        return Ok(Box::new(Downmix {
+            input_channels: source.channels(),
+            output_channels: format.channels,
+            inner: source,
+            right: None,
+        }));
+    }
+    // Rates already match here. Rodio handles expansion with a stable
+    // per-track format rather than its empty queue's defaults.
     Ok(Box::new(UniformSourceIterator::new(
         source,
         format.channels,
         format.rate,
     )))
+}
+
+struct Downmix {
+    inner: Box<dyn Source<Item = f32> + Send>,
+    input_channels: u16,
+    output_channels: u16,
+    right: Option<f32>,
+}
+
+impl Iterator for Downmix {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if let Some(right) = self.right.take() {
+            return Some(right);
+        }
+        let left = self.inner.next()?;
+        let right = self.inner.next()?;
+        if self.input_channels == 2 {
+            return Some((left + right) * 0.5);
+        }
+        let mut mix = [left, right];
+        let mut weights = [1.0; 2];
+        let attenuation = std::f32::consts::FRAC_1_SQRT_2;
+        for channel in 2..self.input_channels {
+            let sample = self.inner.next()?;
+            // Common PCM order is front L/R, center, LFE (6+), then rear/side.
+            // Quad replaces center and LFE with rear L/R.
+            let gains = match (self.input_channels, channel) {
+                (4, 2) => [attenuation, 0.0],
+                (4, 3) => [0.0, attenuation],
+                (_, 2) | (7, 4) => [attenuation, attenuation],
+                (6.., 3) => [0.0, 0.0],
+                (5, 3) | (7, 5) => [attenuation, 0.0],
+                (5, 4) | (7, 6) => [0.0, attenuation],
+                (_, index) if index % 2 == 0 => [attenuation, 0.0],
+                _ => [0.0, attenuation],
+            };
+            for side in 0..2 {
+                mix[side] += sample * gains[side];
+                weights[side] += gains[side];
+            }
+        }
+        let [left, right] = [mix[0] / weights[0], mix[1] / weights[1]];
+        if self.output_channels == 1 {
+            Some((left + right) * 0.5)
+        } else {
+            self.right = Some(right);
+            Some(left)
+        }
+    }
+}
+
+impl Source for Downmix {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> u16 {
+        self.output_channels
+    }
+    fn sample_rate(&self) -> u32 {
+        self.inner.sample_rate()
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        self.inner.total_duration()
+    }
+    fn try_seek(&mut self, position: Duration) -> Result<(), rodio::source::SeekError> {
+        self.inner.try_seek(position)?;
+        self.right = None;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn downmix_retains_center_and_right_only_audio() {
+    use rodio::buffer::SamplesBuffer;
+    let center = SamplesBuffer::new(6, 48_000, [0.0, 0.0, 0.75, 0.0, 0.0, 0.0].repeat(8));
+    let stereo = normalize(
+        Box::new(center),
+        OutputFormat {
+            channels: 2,
+            rate: 48_000,
+        },
+    )
+    .unwrap()
+    .collect::<Vec<_>>();
+    assert_eq!(stereo.len(), 16);
+    assert!(stereo.iter().all(|sample| *sample > 0.0));
+    let right = SamplesBuffer::new(2, 48_000, [0.0, 0.75].repeat(8));
+    let mono = normalize(
+        Box::new(right),
+        OutputFormat {
+            channels: 1,
+            rate: 48_000,
+        },
+    )
+    .unwrap()
+    .collect::<Vec<_>>();
+    assert_eq!(mono, vec![0.375; 8]);
 }
 
 struct SincSource {
