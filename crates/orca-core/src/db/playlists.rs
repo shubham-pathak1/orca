@@ -46,7 +46,7 @@ pub fn update_playlist_cover(
 pub fn get_playlists(conn: &Connection) -> Result<Vec<Playlist>, String> {
     let mut statement = conn
         .prepare(
-            "SELECT p.id, p.name, p.cover_path, COUNT(s.id) AS song_count
+            "SELECT p.id, p.name, p.cover_path, COUNT(DISTINCT s.id) AS song_count
              FROM playlists p
              LEFT JOIN playlist_songs ps ON p.id = ps.playlist_id
              LEFT JOIN active_songs s ON s.id = ps.song_id
@@ -70,13 +70,26 @@ pub fn get_playlists(conn: &Connection) -> Result<Vec<Playlist>, String> {
 }
 
 pub fn add_to_playlist(conn: &Connection, playlist_id: i64, song_id: i64) -> Result<(), String> {
-    conn.execute(
+    let changed = conn.execute(
         "INSERT INTO playlist_songs (playlist_id, song_id, position)
          SELECT ?1, ?2, (SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlist_id=?1)
-         WHERE NOT EXISTS(SELECT 1 FROM playlist_songs WHERE playlist_id=?1 AND song_id=?2)",
+         FROM active_songs WHERE id=?2
+         AND NOT EXISTS(SELECT 1 FROM playlist_songs WHERE playlist_id=?1 AND song_id=?2)",
         params![playlist_id, song_id],
     )
     .map_err(|error| error.to_string())?;
+    if changed == 0 {
+        let visible: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM active_songs WHERE id=?1)",
+                [song_id],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())?;
+        if !visible {
+            return Err("Song is no longer in the library".into());
+        }
+    }
     Ok(())
 }
 
@@ -116,7 +129,7 @@ pub fn remove_many_from_playlist(
 
 pub fn get_playlist_song_ids(conn: &Connection, playlist_id: i64) -> Result<Vec<i64>, String> {
     let mut statement = conn
-        .prepare("SELECT song_id FROM playlist_songs WHERE playlist_id = ?1 ORDER BY position ASC")
+        .prepare("SELECT song_id FROM playlist_songs WHERE playlist_id = ?1 GROUP BY song_id ORDER BY MIN(position),song_id")
         .map_err(|error| error.to_string())?;
     let rows = statement
         .query_map(params![playlist_id], |row| row.get(0))
@@ -128,7 +141,7 @@ pub fn get_playlist_song_ids(conn: &Connection, playlist_id: i64) -> Result<Vec<
 
 pub fn get_song_playlist_ids(conn: &Connection, song_id: i64) -> Result<Vec<i64>, String> {
     let mut statement = conn
-        .prepare("SELECT playlist_id FROM playlist_songs WHERE song_id = ?1")
+        .prepare("SELECT DISTINCT playlist_id FROM playlist_songs WHERE song_id = ?1")
         .map_err(|error| error.to_string())?;
     let rows = statement
         .query_map(params![song_id], |row| row.get(0))
@@ -161,13 +174,27 @@ pub fn get_playlist_export_songs(
     conn: &Connection,
     playlist_id: i64,
 ) -> Result<Vec<PlaylistSongExport>, String> {
-    let mut statement = conn
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|error| error.to_string())?;
+    if !tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM playlists WHERE id=?1)",
+            [playlist_id],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|error| error.to_string())?
+    {
+        return Err("Playlist no longer exists".into());
+    }
+    let mut statement = tx
         .prepare(
             "SELECT s.path, s.title, s.artist, s.duration
              FROM playlist_songs ps
              INNER JOIN active_songs s ON s.id = ps.song_id
              WHERE ps.playlist_id = ?1
-             ORDER BY ps.position ASC",
+             GROUP BY s.id
+             ORDER BY MIN(ps.position),s.id",
         )
         .map_err(|error| error.to_string())?;
     let rows = statement

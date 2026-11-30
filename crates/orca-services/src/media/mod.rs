@@ -10,17 +10,20 @@ use super::{
 use orca_core::{db, library};
 use std::{fs, path::Path, sync::atomic::Ordering};
 pub(super) fn read_text(path: &Path, limit: u64) -> Result<String, String> {
+    String::from_utf8(read_bytes(path, limit)?).map_err(|e| e.to_string())
+}
+pub(super) fn read_bytes(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     use std::io::Read;
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     fs::File::open(path)
         .map_err(|e| e.to_string())?
         .take(limit + 1)
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if text.len() as u64 > limit {
+    if bytes.len() as u64 > limit {
         return Err("Text file exceeds the supported size".into());
     }
-    Ok(text)
+    Ok(bytes)
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 struct MetadataRecovery {

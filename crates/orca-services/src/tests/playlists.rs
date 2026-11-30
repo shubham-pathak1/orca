@@ -1,6 +1,36 @@
 use super::*;
 
 #[test]
+fn legacy_playlists_import_with_distinct_names_and_stale_export_keeps_existing_file() {
+    let f = Fixture::new();
+    let b = f.backend();
+    let music = f.0.join("Café.wav");
+    fs::write(&music, []).unwrap();
+    b.conn
+        .execute(
+            "INSERT INTO songs(path, title, artist, duration) VALUES(?1,'Track','Artist',1000)",
+            [music.to_str().unwrap()],
+        )
+        .unwrap();
+    let file = f.0.join("Favorites.m3u");
+    fs::write(&file, b"Caf\xe9.wav\r\n").unwrap();
+    let request = serde_json::json!({"action":"import-playlist","file":file});
+    b.operation(&request.to_string()).unwrap();
+    let imported: serde_json::Value =
+        serde_json::from_str(&b.operation(&request.to_string()).unwrap()).unwrap();
+    assert_eq!(imported["name"], "Favorites (2)");
+    assert_eq!(imported["imported"], 1);
+    let output = f.0.join("Saved.m3u8");
+    fs::write(&output, "#EXTM3U\nkeep.wav\n").unwrap();
+    assert!(b
+        .operation(
+            &serde_json::json!({"action":"export-playlist","file":output,"id":9999}).to_string()
+        )
+        .is_err());
+    assert_eq!(fs::read_to_string(output).unwrap(), "#EXTM3U\nkeep.wav\n");
+}
+
+#[test]
 fn playlist_import_prefers_the_exact_filename_over_trimmed_fallback() {
     let fixture = Fixture::new();
     let backend = fixture.backend();
