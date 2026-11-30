@@ -121,32 +121,33 @@ impl Navigation {
             if backwards {
                 return None;
             }
-            let len = self.order_ids.len();
-            if len == 0 {
-                return None;
-            }
-            self.seed = self.seed.wrapping_add(0x9e3779b97f4a7c15);
-            let mut value = self.seed;
-            value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-            value = (value ^ (value >> 27)).wrapping_mul(0x94d049bb133111eb);
-            let start = ((value ^ (value >> 31)) as usize) % len;
             for pass in 0..2 {
-                for step in 0..len {
-                    let at = (start + step) % len;
-                    let id = self.order_ids[at];
-                    if self.removed_ids.contains(&id) || pass == 0 && self.played_ids.contains(&id)
-                    {
-                        continue;
-                    }
+                if pass == 1 && self.repeat == 0 {
+                    return None;
+                }
+                let mut candidates: Vec<_> = self
+                    .order_ids
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .filter(|&(_, id)| {
+                        !self.removed_ids.contains(&id)
+                            && (pass == 1 || !self.played_ids.contains(&id))
+                    })
+                    .collect();
+                while !candidates.is_empty() {
+                    self.seed = self.seed.wrapping_add(0x9e3779b97f4a7c15);
+                    let mut value = self.seed;
+                    value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+                    value = (value ^ (value >> 27)).wrapping_mul(0x94d049bb133111eb);
+                    let index = ((value ^ (value >> 31)) % candidates.len() as u64) as usize;
+                    let (at, id) = candidates.swap_remove(index);
                     let Some(path) = resolve(id) else { continue };
                     if path == current
                         || self.manual.contains(&path)
                         || self.removed.contains(&path)
                     {
                         continue;
-                    }
-                    if pass == 1 && self.repeat == 0 {
-                        return None;
                     }
                     if pass == 1 {
                         self.played_ids.clear();
