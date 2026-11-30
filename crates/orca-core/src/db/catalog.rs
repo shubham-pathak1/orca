@@ -84,7 +84,7 @@ pub fn get_artists(conn: &Connection) -> Result<Vec<ArtistEntry>, String> {
         );
     }
     let mut artwork = conn
-        .prepare("SELECT artist_name, NULLIF(NULLIF(artwork_path,'DELETED'),''), NULLIF(NULLIF(artwork_thumb_path,'DELETED'),'') FROM artist_artworks")
+        .prepare("SELECT artist_name, NULLIF(NULLIF(artwork_path,'DELETED'),''), NULLIF(NULLIF(artwork_thumb_path,'DELETED'),'') FROM artist_artworks ORDER BY artist_name DESC")
         .map_err(|error| error.to_string())?;
     let covers = artwork
         .query_map([], |row| {

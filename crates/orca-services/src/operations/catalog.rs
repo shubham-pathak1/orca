@@ -72,7 +72,9 @@ pub(super) fn run(
             }
             albums.sort_by_key(|album| album.title.to_lowercase());
             let portrait = backend.conn.query_row(
-                "SELECT NULLIF(NULLIF(artwork_path,'DELETED'),''),NULLIF(NULLIF(artwork_thumb_path,'DELETED'),'') FROM artist_artworks WHERE artist_name=?1",
+                "SELECT NULLIF(NULLIF(artwork_path,'DELETED'),''),NULLIF(NULLIF(artwork_thumb_path,'DELETED'),'')
+                 FROM artist_artworks WHERE artist_name=?1 COLLATE NOCASE
+                 ORDER BY (artist_name=?1) DESC, artist_name LIMIT 1",
                 [key], |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, Option<String>>(1)?))
             ).optional().map_err(|error| error.to_string())?;
             let (portrait_full, portrait_thumb) = portrait.unwrap_or_default();

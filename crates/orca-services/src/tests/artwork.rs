@@ -1,6 +1,29 @@
 use super::*;
 
 #[test]
+fn artist_detail_finds_the_same_case_insensitive_portrait_as_the_grid() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    seed(&backend);
+    db::update_artist_artwork(&backend.conn, "a", Some("portrait.png"), Some("thumb.png")).unwrap();
+    let artist = backend
+        .groups("artists", "")
+        .unwrap()
+        .into_iter()
+        .find(|group| group.key == "A")
+        .unwrap();
+    assert_eq!(artist.artwork, "portrait.png");
+    let detail: serde_json::Value = serde_json::from_str(
+        &backend
+            .operation(r#"{"action":"artist-detail","key":"A"}"#)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(detail["artwork"], artist.artwork);
+    assert_eq!(detail["backdrop"], "thumb.png");
+}
+
+#[test]
 fn artwork_is_independent_for_album_names_that_share_a_legacy_key() {
     let fixture = Fixture::new();
     let backend = fixture.backend();
