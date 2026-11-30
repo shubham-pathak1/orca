@@ -51,16 +51,22 @@ pub(crate) fn read_session(path: &std::path::Path) -> Option<Session> {
         else {
             continue;
         };
-        if let Some(checkpoint) = read_json::<PositionCheckpoint>(&position_path(path)) {
-            if !document.checkpoint_generation.is_empty()
-                && checkpoint.checkpoint_generation == document.checkpoint_generation
-                && checkpoint.path == document.session.path
-                && checkpoint.volume.is_finite()
-                && (0.0..=1.0).contains(&checkpoint.volume)
-            {
-                document.session.position = checkpoint.position;
-                document.session.volume = checkpoint.volume;
-            }
+        let position = position_path(path);
+        let checkpoint = [position.clone(), backup_path(&position)]
+            .into_iter()
+            .filter_map(|path| {
+                serde_json::from_slice::<PositionCheckpoint>(&read_bytes(&path)?).ok()
+            })
+            .find(|checkpoint| {
+                !document.checkpoint_generation.is_empty()
+                    && checkpoint.checkpoint_generation == document.checkpoint_generation
+                    && checkpoint.path == document.session.path
+                    && checkpoint.volume.is_finite()
+                    && (0.0..=1.0).contains(&checkpoint.volume)
+            });
+        if let Some(checkpoint) = checkpoint {
+            document.session.position = checkpoint.position;
+            document.session.volume = checkpoint.volume;
         }
         return Some(document.session);
     }
@@ -169,6 +175,33 @@ pub fn write_json<T: Serialize + serde::de::DeserializeOwned>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recovered_session_uses_matching_checkpoint_from_backup() {
+        let directory =
+            std::env::temp_dir().join(format!("orca-position-recovery-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let session = directory.join("session.json");
+        fs::write(&session, b"{broken").unwrap();
+        fs::write(
+            backup_path(&session),
+            br#"{"path":"a.wav","position":1000,"volume":0.4,"checkpoint_generation":"a"}"#,
+        )
+        .unwrap();
+        let position = position_path(&session);
+        fs::write(
+            &position,
+            br#"{"path":"b.wav","position":100,"volume":0.8,"checkpoint_generation":"b"}"#,
+        )
+        .unwrap();
+        fs::write(
+            backup_path(&position),
+            br#"{"path":"a.wav","position":60000,"volume":0.6,"checkpoint_generation":"a"}"#,
+        )
+        .unwrap();
+        let saved = read_session(&session).unwrap();
+        assert_eq!((saved.position, saved.volume), (60000, 0.6));
+        fs::remove_dir_all(directory).unwrap();
+    }
     #[test]
     fn position_updates_recover_without_rewriting_large_queue_context() {
         let directory =
