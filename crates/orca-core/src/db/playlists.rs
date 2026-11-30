@@ -70,29 +70,11 @@ pub fn get_playlists(conn: &Connection) -> Result<Vec<Playlist>, String> {
 }
 
 pub fn add_to_playlist(conn: &Connection, playlist_id: i64, song_id: i64) -> Result<(), String> {
-    let already_exists: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM playlist_songs WHERE playlist_id = ?1 AND song_id = ?2",
-            params![playlist_id, song_id],
-            |row| row.get(0),
-        )
-        .map_err(|error| error.to_string())?;
-    if already_exists > 0 {
-        return Ok(());
-    }
-
-    let current_max: Option<i64> = conn
-        .query_row(
-            "SELECT MAX(position) FROM playlist_songs WHERE playlist_id = ?1",
-            params![playlist_id],
-            |row| row.get(0),
-        )
-        .map_err(|error| error.to_string())?;
-    let next_position = current_max.unwrap_or(-1) + 1;
-
     conn.execute(
-        "INSERT INTO playlist_songs (playlist_id, song_id, position) VALUES (?1, ?2, ?3)",
-        params![playlist_id, song_id, next_position],
+        "INSERT INTO playlist_songs (playlist_id, song_id, position)
+         SELECT ?1, ?2, (SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlist_id=?1)
+         WHERE NOT EXISTS(SELECT 1 FROM playlist_songs WHERE playlist_id=?1 AND song_id=?2)",
+        params![playlist_id, song_id],
     )
     .map_err(|error| error.to_string())?;
     Ok(())
@@ -198,14 +180,17 @@ pub fn get_playlist_export_songs(
 }
 
 pub fn delete_playlist(conn: &Connection, playlist_id: i64) -> Result<(), String> {
-    conn.execute(
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|error| error.to_string())?;
+    tx.execute(
         "DELETE FROM playlist_songs WHERE playlist_id = ?1",
         params![playlist_id],
     )
     .map_err(|error| error.to_string())?;
-    conn.execute("DELETE FROM playlists WHERE id = ?1", params![playlist_id])
+    tx.execute("DELETE FROM playlists WHERE id = ?1", params![playlist_id])
         .map_err(|error| error.to_string())?;
-    Ok(())
+    tx.commit().map_err(|error| error.to_string())
 }
 
 pub fn rename_playlist(conn: &Connection, playlist_id: i64, new_name: &str) -> Result<(), String> {
@@ -215,4 +200,31 @@ pub fn rename_playlist(conn: &Connection, playlist_id: i64, new_name: &str) -> R
     )
     .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refused_playlist_deletion_keeps_its_members() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE playlists(id INTEGER PRIMARY KEY);
+             CREATE TABLE playlist_songs(playlist_id INTEGER, song_id INTEGER);
+             INSERT INTO playlists VALUES(1);
+             INSERT INTO playlist_songs VALUES(1,11);
+             CREATE TRIGGER reject_delete BEFORE DELETE ON playlists BEGIN
+                 SELECT RAISE(ABORT, 'injected failure');
+             END;",
+        )
+        .unwrap();
+        assert!(delete_playlist(&conn, 1).is_err());
+        assert_eq!(
+            conn.query_row("SELECT song_id FROM playlist_songs", [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            11
+        );
+    }
 }
