@@ -33,15 +33,25 @@ pub(super) fn apply_analysis(
     text: String,
     peaks: Vec<f32>,
 ) {
-    if !text.is_empty() && models.player.lines.borrow().is_empty() {
-        install_text(ui, models, &text);
-        ui.lyrics().set_lyrics_status("".into());
-    }
+    apply_local_lyrics(ui, models, &text);
     ui.player().set_waveform(waveform(&peaks));
     ui.lyrics().set_active_line(lyrics::active(
         &models.player.lines.borrow(),
         ui.player().get_position(),
     ));
+}
+pub(super) fn apply_local_lyrics(ui: &OrcaWindow, models: &RuntimeModels, text: &str) {
+    if !text.is_empty()
+        && !ui.lyrics().get_lyrics_refreshing()
+        && models.player.lines.borrow().is_empty()
+    {
+        install_text(ui, models, text);
+        ui.lyrics().set_lyrics_status("".into());
+        ui.lyrics().set_active_line(lyrics::active(
+            &models.player.lines.borrow(),
+            ui.player().get_position(),
+        ));
+    }
 }
 pub(super) fn apply_lyrics(
     ui: &OrcaWindow,

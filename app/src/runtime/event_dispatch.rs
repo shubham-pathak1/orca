@@ -252,6 +252,11 @@ pub(super) fn drain_events(
             {
                 super::lyric_events::apply_lyrics(ui, models, text, status, refresh);
             }
+            Event::LocalLyrics(generation, text)
+                if generation == worker.analysis_generation.load(Ordering::Relaxed) =>
+            {
+                super::lyric_events::apply_local_lyrics(ui, models, &text);
+            }
             Event::Romanized(generation, romanized)
                 if (1..=2).contains(&ui.preferences().get_romanization_mode())
                     && generation == worker.romanization_generation.load(Ordering::Relaxed)

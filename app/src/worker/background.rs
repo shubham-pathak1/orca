@@ -327,12 +327,7 @@ pub(super) fn spawn_background_workers(workers: BackgroundWorkers) -> Vec<thread
                         && !stop.load(Ordering::Relaxed)
                         && revision == generation.load(Ordering::Relaxed)
                     {
-                        let _ = events.send(Event::Lyrics(
-                            revision,
-                            text.clone(),
-                            String::new(),
-                            false,
-                        ));
+                        let _ = events.send(Event::LocalLyrics(revision, text.clone()));
                     }
                     let peaks = backend
                         .waveform_cancellable(&path, 720, || {

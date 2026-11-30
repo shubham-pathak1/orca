@@ -44,7 +44,15 @@ pub fn parse(text: &str) -> Vec<LyricLine> {
                 break;
             };
             let Some(time) = timestamp(&line[1..end]) else {
-                line = "";
+                if times.is_empty()
+                    && line[1..end].split_once(':').is_some_and(|(key, _)| {
+                        ["ar", "al", "ti", "au", "by", "offset", "re", "ve", "length"]
+                            .iter()
+                            .any(|tag| key.eq_ignore_ascii_case(tag))
+                    })
+                {
+                    line = "";
+                }
                 break;
             };
             times.push(time as f32);
@@ -152,6 +160,17 @@ pub fn parse(text: &str) -> Vec<LyricLine> {
             })
             .collect()
     }
+}
+
+#[cfg(test)]
+#[test]
+fn bracketed_lyric_text_survives_in_plain_and_timed_lines() {
+    let timed = parse("[00:01.00][Verse 1] It begins\n[00:02.00]Next");
+    assert_eq!(timed.len(), 2);
+    assert_eq!(timed[0].text, "[Verse 1] It begins");
+    let plain = parse("[ar:Fixture]\n[Intro] It begins");
+    assert_eq!(plain.len(), 1);
+    assert_eq!(plain[0].text, "[Intro] It begins");
 }
 pub fn active(lines: &[LyricLine], position: f32) -> i32 {
     if lines.first().map(|line| line.time < 0.0).unwrap_or(true) {

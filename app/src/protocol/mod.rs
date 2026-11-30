@@ -80,6 +80,7 @@ pub enum Event {
     Neighbors(String, Vec<Track>),
     Modes(bool, u8),
     Analysis(u64, String, String, Vec<f32>),
+    LocalLyrics(u64, String),
     Lyrics(u64, String, String, bool),
     Romanized(u64, Vec<String>),
     Metadata(MetadataDocument, bool, i32),
