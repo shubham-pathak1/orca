@@ -26,31 +26,36 @@ pub(super) fn run(
             let mut seen = HashSet::new();
             let mut ids = Vec::new();
             let mut missing = 0;
-            for line in text.lines() {
-                let line = line.trim().trim_start_matches('\u{feff}');
-                if line.is_empty() || line.starts_with('#') {
-                    continue;
-                }
+            let find_track = |line: &str| {
                 let path = if line
                     .get(..5)
                     .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:"))
                 {
-                    let Some(path) = url::Url::parse(line)
+                    url::Url::parse(line)
                         .ok()
-                        .and_then(|url| url.to_file_path().ok())
-                    else {
-                        missing += 1;
-                        continue;
-                    };
-                    path
+                        .and_then(|url| url.to_file_path().ok())?
                 } else if Path::new(line).is_absolute() {
                     Path::new(line).to_path_buf()
                 } else {
                     base.join(line)
                 };
-                match paths.get(&path_key(&path)) {
-                    Some(&id) if seen.insert(id) => ids.push(id),
+                paths.get(&path_key(&path)).copied()
+            };
+            for line in text.trim_start_matches('\u{feff}').lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                // Whitespace can be part of a filename. Try the exact path first.
+                let id = find_track(line).or_else(|| {
+                    (trimmed != line && !trimmed.starts_with('#'))
+                        .then(|| find_track(trimmed))
+                        .flatten()
+                });
+                match id {
+                    Some(id) if seen.insert(id) => ids.push(id),
                     Some(_) => {}
+                    None if trimmed.starts_with('#') => {}
                     None => missing += 1,
                 }
             }

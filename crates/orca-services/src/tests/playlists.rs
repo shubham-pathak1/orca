@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+fn playlist_import_prefers_the_exact_filename_over_trimmed_fallback() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    for (id, filename) in [
+        (1, " spaced.wav"),
+        (2, "spaced.wav"),
+        (3, "fallback.wav"),
+        (4, " #track.wav"),
+    ] {
+        let path = fixture.0.join(filename);
+        fs::write(&path, []).unwrap();
+        backend
+            .conn
+            .execute(
+                "INSERT INTO songs(id,path,title,artist,duration) VALUES(?1,?2,?3,'Band',1000)",
+                rusqlite::params![id, path.to_str().unwrap(), filename],
+            )
+            .unwrap();
+    }
+    let file = fixture.0.join("Spacing.m3u8");
+    fs::write(
+        &file,
+        "\u{feff}#EXTM3U\r\n spaced.wav\r\n fallback.wav  \r\n #track.wav\r\n # comment\r\n",
+    )
+    .unwrap();
+    backend
+        .operation(&serde_json::json!({"action":"import-playlist","file":file}).to_string())
+        .unwrap();
+    let playlist = user_playlist(&backend);
+    let query = types::Query {
+        kind: "playlists".into(),
+        key: playlist.key,
+        ..Default::default()
+    };
+    assert_eq!(backend.context_ids(&query).unwrap(), [1, 3, 4]);
+}
+
+#[test]
 fn liked_songs_are_a_permanent_playable_collection() {
     let fixture = Fixture::new();
     let backend = fixture.backend();
