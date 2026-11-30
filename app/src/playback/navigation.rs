@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::Arc;
 
+pub(crate) const MANUAL_QUEUE_CAPACITY: usize = 20;
+pub(crate) const QUEUE_PREVIEW_ROWS: usize = MANUAL_QUEUE_CAPACITY + 1;
+
 #[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Navigation {
@@ -80,7 +83,7 @@ impl Navigation {
         self.played_ids = played_ids;
         self.removed.clear();
         self.played.clear();
-        self.manual.truncate(20);
+        self.manual.truncate(MANUAL_QUEUE_CAPACITY);
     }
     pub fn next_compact(
         &mut self,
@@ -104,7 +107,7 @@ impl Navigation {
             return None;
         }
         if self.shuffle {
-            if let Some(cursor) = self.cursor {
+            if let Some(cursor) = self.cursor.filter(|&cursor| cursor < self.history.len()) {
                 let target = if backwards {
                     (0..cursor)
                         .rev()
@@ -162,7 +165,19 @@ impl Navigation {
             return None;
         }
         let len = self.order_ids.len();
-        let cursor = self.order_cursor?;
+        let cursor = self.order_cursor.filter(|&at| at < len);
+        if backwards
+            && cursor.and_then(|at| resolve(self.order_ids[at])).as_deref() != Some(current)
+        {
+            let at = self
+                .cursor
+                .and_then(|at| self.history.get(..at))?
+                .iter()
+                .rposition(|path| path.as_str() != current && !self.removed.contains(path))?;
+            self.cursor = Some(at);
+            return self.history.get(at).cloned();
+        }
+        let cursor = cursor.unwrap_or(len);
         for step in 1..=len {
             let at = if backwards {
                 if step > cursor && self.repeat != 1 {
@@ -170,10 +185,14 @@ impl Navigation {
                 }
                 (cursor + len - step % len) % len
             } else {
-                if cursor + step >= len && self.repeat != 1 {
+                if cursor != len && cursor + step >= len && self.repeat != 1 {
                     break;
                 }
-                (cursor + step) % len
+                if cursor == len {
+                    step - 1
+                } else {
+                    (cursor + step) % len
+                }
             };
             let id = self.order_ids[at];
             if self.removed_ids.contains(&id) {
@@ -242,18 +261,21 @@ impl Navigation {
         if self.order_cleared {
             return result;
         }
-        let Some(cursor) = self.order_cursor else {
-            return result;
-        };
         let len = self.order_ids.len();
-        for step in 1..len {
+        let cursor = self.order_cursor.filter(|&at| at < len).unwrap_or(len);
+        for step in 1..=len {
             if result.len() >= limit {
                 break;
             }
-            if cursor + step >= len && self.repeat != 1 {
+            if cursor != len && (step == len || (cursor + step >= len && self.repeat != 1)) {
                 break;
             }
-            let id = self.order_ids[(cursor + step) % len];
+            let at = if cursor == len {
+                step - 1
+            } else {
+                (cursor + step) % len
+            };
+            let id = self.order_ids[at];
             if self.removed_ids.contains(&id) {
                 continue;
             }
@@ -317,7 +339,7 @@ impl Navigation {
         }
         // Materialize only the visible queue window. Moved tracks become an
         // explicit front queue; the collection order remains compact.
-        let mut queue = self.upcoming_limited(current, 21, resolve, &mut lookup);
+        let mut queue = self.upcoming_limited(current, QUEUE_PREVIEW_ROWS, resolve, &mut lookup);
         if !queue.iter().any(|path| path == source) || !queue.iter().any(|path| path == target) {
             return;
         }
@@ -333,7 +355,7 @@ impl Navigation {
             at + usize::from(moving_down)
         };
         queue.insert(at, source.into());
-        queue.truncate(20);
+        queue.truncate(MANUAL_QUEUE_CAPACITY);
         for path in &queue {
             if let Some(id) = lookup(path) {
                 self.removed_ids.insert(id);
@@ -366,15 +388,22 @@ impl Navigation {
     }
 
     fn replace_compact_order(&mut self, ids: Vec<i64>, current_id: Option<i64>) {
-        let previous_id = self
-            .order_cursor
-            .and_then(|at| self.order_ids.get(at).copied());
-        self.order_ids = Arc::new(ids);
+        let previous = self.order_cursor.and_then(|at| self.order_ids.get(..=at));
         self.order_cursor = current_id
-            .and_then(|id| self.order_ids.iter().position(|value| *value == id))
+            .and_then(|id| ids.iter().position(|value| *value == id))
             .or_else(|| {
-                previous_id.and_then(|id| self.order_ids.iter().position(|value| *value == id))
+                let previous = previous?;
+                let positions: std::collections::HashMap<_, _> = ids
+                    .iter()
+                    .enumerate()
+                    .map(|(index, id)| (id, index))
+                    .collect();
+                previous
+                    .iter()
+                    .rev()
+                    .find_map(|id| positions.get(id).copied())
             });
+        self.order_ids = Arc::new(ids);
     }
 
     pub fn prune_compact(
@@ -415,6 +444,7 @@ impl Navigation {
         if path.is_empty() {
             return;
         }
+        self.cursor = self.cursor.filter(|&cursor| cursor < self.history.len());
         if self.manual.iter().any(|queued| queued == path) {
             // Keep the insertion point after consuming an explicit queue entry,
             // including tracks that came from outside the active collection.
@@ -502,7 +532,7 @@ impl Navigation {
             }
         }
         if self.shuffle {
-            if let Some(cursor) = self.cursor {
+            if let Some(cursor) = self.cursor.filter(|&cursor| cursor < self.history.len()) {
                 let target = if backwards {
                     (0..cursor)
                         .rev()
@@ -624,6 +654,38 @@ impl Navigation {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn compact_navigation_handles_external_queue_history_and_removed_anchors() {
+        let mut navigation = Navigation::default();
+        let resolve = |id| Some(format!("song-{id}"));
+        navigation.compact_context(vec![1, 2, 3], Query::default(), 2, "song-2");
+        navigation.manual.push("manual".into());
+        assert_eq!(
+            navigation
+                .next_compact("song-2", false, false, resolve)
+                .as_deref(),
+            Some("manual")
+        );
+        navigation.record("manual");
+        assert_eq!(
+            navigation
+                .next_compact("manual", true, false, resolve)
+                .as_deref(),
+            Some("song-2")
+        );
+        navigation.prune_compact(vec![1, 3], Some(2), |_| true);
+        assert_eq!(
+            navigation
+                .next_compact("song-2", false, true, resolve)
+                .as_deref(),
+            Some("song-3")
+        );
+        navigation.shuffle = true;
+        navigation.cursor = Some(100);
+        assert!(navigation
+            .next_compact("song-3", true, false, resolve)
+            .is_none());
+    }
     #[test]
     fn collection_button_tracks_its_context_and_ignores_external_queue_tracks() {
         let mut navigation = Navigation::default();

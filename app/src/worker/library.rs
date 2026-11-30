@@ -482,6 +482,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         let _ = events.send(Event::PlaylistChanged(
                             orca_services::types::PlaylistChange::Membership,
                         ));
+                        reconcile = true;
                     }
                     Request::Playlist(edit) => {
                         let removed_likes = match &edit {
@@ -492,6 +493,13 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             _ => Vec::new(),
                         };
                         let action = backend.edit_playlist(edit)?;
+                        if matches!(
+                            action,
+                            orca_services::types::PlaylistChange::Membership
+                                | orca_services::types::PlaylistChange::Deleted
+                        ) {
+                            reconcile = true;
+                        }
                         for song_id in removed_likes {
                             let _ = events.send(Event::LikedStatus(song_id, false));
                         }
@@ -640,24 +648,32 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         .collect();
                     playback.navigation.prune(&allowed);
                 }
-                if !playback.preloaded.is_empty()
-                    && backend
-                        .id_for_path(&playback.preloaded)
-                        .ok()
-                        .flatten()
-                        .is_none()
-                {
-                    let _ = cancel_preload(
-                        &mut playback.preloaded,
-                        &mut playback.planned_navigation,
-                        || {
-                            if audio {
-                                backend.playback_command(PlaybackCommand::ClearQueued)
-                            } else {
-                                Ok(())
-                            }
-                        },
-                    );
+                if !playback.preloaded.is_empty() {
+                    let mut planned = playback.navigation.clone();
+                    let next = planned.next_compact(&playback.path, false, true, |id| {
+                        backend.path_for_id(id).ok().flatten()
+                    });
+                    if next.as_deref() == Some(&playback.preloaded)
+                        && backend
+                            .id_for_path(&playback.preloaded)
+                            .ok()
+                            .flatten()
+                            .is_some()
+                    {
+                        playback.planned_navigation = Some(planned);
+                    } else {
+                        let _ = cancel_preload(
+                            &mut playback.preloaded,
+                            &mut playback.planned_navigation,
+                            || {
+                                if audio {
+                                    backend.playback_command(PlaybackCommand::ClearQueued)
+                                } else {
+                                    Ok(())
+                                }
+                            },
+                        );
+                    }
                 }
                 if !playback.path.is_empty()
                     && backend.id_for_path(&playback.path).ok().flatten().is_none()
@@ -677,7 +693,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     .navigation
                     .upcoming_limited(
                         &playback.path,
-                        20,
+                        crate::navigation::QUEUE_PREVIEW_ROWS,
                         |id| backend.path_for_id(id).ok().flatten(),
                         |path| backend.id_for_path(path).ok().flatten(),
                     )

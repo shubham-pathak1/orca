@@ -13,7 +13,7 @@ impl PlaybackState {
             .navigation
             .upcoming_limited(
                 &self.path,
-                20,
+                crate::navigation::QUEUE_PREVIEW_ROWS,
                 |id| backend.path_for_id(id).ok().flatten(),
                 |path| backend.id_for_path(path).ok().flatten(),
             )
@@ -178,7 +178,7 @@ impl PlaybackState {
                     }
                 })?;
                 for target in targets {
-                    if self.navigation.manual.len() >= 20 {
+                    if self.navigation.manual.len() >= crate::navigation::MANUAL_QUEUE_CAPACITY {
                         break;
                     }
                     self.navigation.removed.remove(&target);
@@ -288,7 +288,9 @@ impl PlaybackState {
         }
         match action {
             QueueAction::Add(source) => {
-                if !self.navigation.manual.contains(&source) && self.navigation.manual.len() >= 20 {
+                if !self.navigation.manual.contains(&source)
+                    && self.navigation.manual.len() >= crate::navigation::MANUAL_QUEUE_CAPACITY
+                {
                     return Err("Queue is full (20 songs)".into());
                 }
                 self.navigation.removed.remove(&source);
