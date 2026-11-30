@@ -368,7 +368,11 @@ pub(super) fn drain_events(
                 if generation == ui.dialogs().get_editor_generation() =>
             {
                 ui.dialogs().set_editor_busy(false);
-                ui.dialogs().set_editor_status(error.into());
+                if ui.dialogs().get_metadata_open() {
+                    ui.dialogs().set_editor_status(error.into());
+                } else {
+                    ui.shell().set_error(errors::friendly(&error).into());
+                }
             }
             Event::PlaylistChanged(result) => {
                 ui.dialogs().set_playlist_dialog(false);

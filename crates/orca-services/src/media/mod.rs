@@ -53,11 +53,28 @@ fn recover_metadata_locked(conn: &rusqlite::Connection, directory: &Path) -> Res
     file.take(1024 * 1024 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() > 1024 * 1024 {
-        return Err("Metadata recovery document is too large".into());
-    }
-    let recovery: MetadataRecovery = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("Cannot read metadata recovery document: {e}"))?;
+    let parsed = if bytes.len() > 1024 * 1024 {
+        Err("Metadata recovery document is too large".into())
+    } else {
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+    };
+    let recovery: MetadataRecovery = match parsed {
+        Ok(recovery) => recovery,
+        Err(error) => {
+            let archive = tempfile::Builder::new()
+                .prefix("metadata-recovery-invalid-")
+                .tempdir_in(directory)
+                .map_err(|e| e.to_string())?;
+            fs::rename(&journal, archive.path().join("metadata-save-recovery.json"))
+                .map_err(|e| e.to_string())?;
+            let location = archive.keep();
+            eprintln!(
+                "Orca: preserved unreadable metadata recovery in {}: {error}",
+                location.display()
+            );
+            return Ok(());
+        }
+    };
     let path = Path::new(&recovery.path);
     let indexed: bool = conn
         .query_row(
@@ -95,6 +112,9 @@ impl Backend {
         serde_json::to_string(&self.read_metadata(path)?).map_err(|e| e.to_string())
     }
     pub fn read_metadata(&self, path: &str) -> Result<MetadataDocument, String> {
+        let _guard = METADATA_SAVE_LOCK
+            .lock()
+            .map_err(|_| "Metadata save lock unavailable")?;
         self.track(path)?;
         let file_version = orca_core::atomic_file::FileVersion::read(Path::new(path))
             .map_err(|e| e.to_string())?
@@ -107,14 +127,6 @@ impl Backend {
         } else {
             Some(lyrics)
         };
-        // The editor scans the file afresh. Reconcile the index too, so the
-        // library cannot keep showing artwork that was removed from the file.
-        db::save_songs_to_db(&self.conn, &[song.clone()])?;
-        self.scan.revision.fetch_add(1, Ordering::Relaxed);
-        if song.artwork.is_none() {
-            let artwork = self.track(path)?.artwork_original;
-            song.artwork = (!artwork.is_empty()).then_some(artwork);
-        }
         let advanced = library::read_advanced_metadata(Path::new(path))?;
         if orca_core::atomic_file::FileVersion::read(Path::new(path))
             .map_err(|e| e.to_string())?
@@ -125,6 +137,13 @@ impl Backend {
                 "This audio file changed while the editor was opening. Reopen it and try again."
                     .into(),
             );
+        }
+        // Reconcile artwork with the verified file before presenting the editor.
+        db::save_songs_to_db(&self.conn, &[song.clone()])?;
+        self.scan.revision.fetch_add(1, Ordering::Relaxed);
+        if song.artwork.is_none() {
+            let artwork = self.track(path)?.artwork_original;
+            song.artwork = (!artwork.is_empty()).then_some(artwork);
         }
         Ok(MetadataDocument {
             fields: MetadataFields {

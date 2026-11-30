@@ -1,6 +1,20 @@
 use super::*;
 
 #[test]
+fn malformed_metadata_journal_is_archived_and_library_opens() {
+    let profile = Fixture::new();
+    let journal = profile.0.join("metadata-save-recovery.json");
+    fs::write(&journal, b"{invalid").unwrap();
+    let _backend = profile.backend();
+    assert!(!journal.exists());
+    let archived = fs::read_dir(&profile.0).unwrap().find_map(|entry| {
+        let path = entry.unwrap().path().join("metadata-save-recovery.json");
+        fs::read(path).ok()
+    });
+    assert_eq!(archived.as_deref(), Some(b"{invalid".as_slice()));
+}
+
+#[test]
 fn imported_and_existing_native_profiles_keep_artwork_without_the_old_cache() {
     for existing_native in [false, true] {
         let source = Fixture::new();
