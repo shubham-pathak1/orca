@@ -393,14 +393,10 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             }
                         }
                     }
-                    Request::RefreshLyrics if !playback.path.is_empty() => {
-                        lyrics_jobs.submit((
-                            revision.load(Ordering::Relaxed),
-                            playback.path.clone(),
-                            true,
-                        ));
+                    Request::RefreshLyrics(path) if path == playback.path && !path.is_empty() => {
+                        lyrics_jobs.submit((revision.load(Ordering::Relaxed), path, true));
                     }
-                    Request::RefreshLyrics => {}
+                    Request::RefreshLyrics(_) => {}
                     Request::Queue(action) => playback.queue(&backend, audio, action)?,
                     Request::Operation(request) => {
                         if request.is_local_read() {

@@ -33,7 +33,7 @@ pub enum Request {
     Refresh,
     SuspendWindow,
     RestoreWindow,
-    RefreshLyrics,
+    RefreshLyrics(String),
     Reconcile,
     ArtworkRefresh(u64, Vec<u32>),
     SourceChanged,

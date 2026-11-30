@@ -143,12 +143,10 @@ impl Backend {
             return Ok(String::new());
         }
         let local = Path::new(path).with_extension("lrc");
-        if local.is_file() {
-            let value = read_text(&local, 1024 * 1024)
-                .map(|s| s.trim_start_matches('\u{feff}').to_string())
-                .map_err(|e| e.to_string())?;
+        if let Ok(value) = read_text(&local, 1024 * 1024) {
+            let value = value.trim_start_matches('\u{feff}');
             if !value.trim().is_empty() {
-                return Ok(value);
+                return Ok(value.into());
             }
         }
         if let Some(value) = db::get_lyrics(&self.conn, path).filter(|s| !s.trim().is_empty()) {

@@ -110,8 +110,14 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>, player: Rc<PlayerMod
     }
     {
         let tx = tx.clone();
+        let weak = ui.as_weak();
         ui.lyrics().on_refresh_lyrics(move || {
-            let _ = tx.send(Request::RefreshLyrics);
+            if let Some(ui) = weak.upgrade() {
+                let path = ui.player().get_now().path;
+                if path.is_empty() || tx.send(Request::RefreshLyrics(path.into())).is_err() {
+                    ui.lyrics().set_lyrics_refreshing(false);
+                }
+            }
         });
     }
     {
