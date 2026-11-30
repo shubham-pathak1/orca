@@ -2,8 +2,8 @@ mod metadata;
 mod scan;
 pub use metadata::{
     read_advanced_metadata, remove_song_cover, replace_song_cover, update_collection_name_checked,
-    update_song_metadata, update_song_metadata_checked, update_song_metadata_cover_action,
-    update_song_metadata_with_cover,
+    update_song_metadata, update_song_metadata_checked, update_song_metadata_checked_with_lyrics,
+    update_song_metadata_cover_action, update_song_metadata_with_cover,
 };
 pub use scan::{scan_music_file, scan_music_file_with_metadata};
 use serde::{Deserialize, Serialize};

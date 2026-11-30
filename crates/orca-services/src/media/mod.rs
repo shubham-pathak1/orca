@@ -165,20 +165,22 @@ impl Backend {
             let artwork = self.track(path)?.artwork_original;
             song.artwork = (!artwork.is_empty()).then_some(artwork);
         }
+        let fields = MetadataFields {
+            advanced: Some(advanced),
+            path: song.path,
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
+            album_artist: song.album_artist,
+            year: song.year,
+            track_number: song.track_number,
+            disc_number: song.disc_number,
+            genre: song.genre,
+            lyrics: (!lyrics.trim().is_empty()).then_some(lyrics),
+        };
         Ok(MetadataDocument {
-            fields: MetadataFields {
-                advanced: Some(advanced),
-                path: song.path,
-                title: song.title,
-                artist: song.artist,
-                album: song.album,
-                album_artist: song.album_artist,
-                year: song.year,
-                track_number: song.track_number,
-                disc_number: song.disc_number,
-                genre: song.genre,
-                lyrics: (!lyrics.trim().is_empty()).then_some(lyrics),
-            },
+            lyrics_fingerprint: fields.lyrics_fingerprint(),
+            fields,
             artwork: song.artwork,
             file_version,
         })
@@ -201,6 +203,7 @@ impl Backend {
             .filter(|path| !path.is_empty())
             .map(Path::new);
         let fields = edit.fields;
+        let preserve_lyrics = fields.lyrics_fingerprint() == edit.lyrics_fingerprint;
         let bytes = [
             &fields.path,
             &fields.title,
@@ -260,7 +263,8 @@ impl Backend {
             .unwrap_or_default()
             .trim()
             .to_string();
-        let lyrics_removed = saved_lyrics.is_empty()
+        let lyrics_removed = !preserve_lyrics
+            && saved_lyrics.is_empty()
             && (db::lyrics_suppressed(&self.conn, &path)
                 || !self.saved_lyrics(&path)?.trim().is_empty());
         recover_metadata_locked(&self.conn, &self.data_dir)?;
@@ -279,19 +283,20 @@ impl Backend {
             path: path.clone(),
             before_version: before_version.clone(),
             cover_removed: remove_cover,
-            lyrics_removed: Some(lyrics_removed),
-            preserve_lyrics: false,
+            lyrics_removed: (!preserve_lyrics).then_some(lyrics_removed),
+            preserve_lyrics,
         };
         orca_core::atomic_file::write(
             &journal,
             &serde_json::to_vec(&recovery).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        if let Err(error) = library::update_song_metadata_checked(
+        if let Err(error) = library::update_song_metadata_checked_with_lyrics(
             update,
             cover,
             remove_cover,
             Some(&before_version),
+            preserve_lyrics,
         ) {
             let _ = fs::remove_file(journal);
             return Err(error);
@@ -299,13 +304,17 @@ impl Backend {
         self.scan.revision.fetch_add(1, Ordering::Relaxed);
         let finish = (|| {
             let song = library::scan_music_file(Path::new(&path), &self.data_dir.join("artwork"))?;
-            db::save_edited_song(
-                &self.conn,
-                &song,
-                &saved_lyrics,
-                lyrics_removed,
-                remove_cover,
-            )?;
+            if preserve_lyrics {
+                db::save_retagged_song(&self.conn, &song, remove_cover)?;
+            } else {
+                db::save_edited_song(
+                    &self.conn,
+                    &song,
+                    &saved_lyrics,
+                    lyrics_removed,
+                    remove_cover,
+                )?;
+            }
             fs::remove_file(journal).map_err(|e| e.to_string())
         })();
         finish.map_err(|error| format!("Metadata saved but library update failed: {error}"))?;

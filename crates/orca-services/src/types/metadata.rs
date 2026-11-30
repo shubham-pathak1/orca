@@ -1,6 +1,19 @@
 //! Metadata contracts contain owned data, never widgets or database handles.
 pub use orca_core::library::AdvancedMetadata;
 use serde::{Deserialize, Serialize};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+impl MetadataFields {
+    pub(crate) fn lyrics_fingerprint(&self) -> String {
+        let mut hash = DefaultHasher::new();
+        self.lyrics
+            .as_deref()
+            .unwrap_or_default()
+            .trim()
+            .hash(&mut hash);
+        format!("{:016x}", hash.finish())
+    }
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct MetadataFields {
@@ -24,6 +37,8 @@ pub struct MetadataDocument {
     pub artwork: Option<String>,
     #[serde(default)]
     pub file_version: String,
+    #[serde(default)]
+    pub lyrics_fingerprint: String,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct MetadataEdit {
@@ -33,6 +48,8 @@ pub struct MetadataEdit {
     #[serde(default)]
     pub remove_cover: bool,
     pub file_version: Option<String>,
+    #[serde(default)]
+    pub lyrics_fingerprint: String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetadataAssetKind {

@@ -81,6 +81,7 @@ pub fn from_document(document: orca_services::types::MetadataDocument) -> Metada
         cover_to_embed: Default::default(),
         remove_cover: false,
         file_version: document.file_version.into(),
+        lyrics_fingerprint: document.lyrics_fingerprint.into(),
     }
 }
 #[cfg(test)]
@@ -150,6 +151,7 @@ pub fn edit(draft: &MetadataDraft) -> Result<orca_services::types::MetadataEdit,
         cover_to_embed: optional(&draft.cover_to_embed).map(str::to_owned),
         remove_cover: draft.remove_cover,
         file_version: optional(&draft.file_version).map(str::to_owned),
+        lyrics_fingerprint: draft.lyrics_fingerprint.to_string(),
     })
 }
 #[cfg(test)]

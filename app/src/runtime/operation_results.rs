@@ -165,6 +165,7 @@ pub(super) fn apply_operation_result(
             let mut draft = ui.dialogs().get_draft();
             if let Some(text) = lyrics.lyrics {
                 draft.lyrics = text.into();
+                draft.lyrics_fingerprint = Default::default();
             }
             ui.dialogs().set_editor_status(
                 match lyrics.status {

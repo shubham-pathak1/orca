@@ -364,6 +364,7 @@ pub(super) fn drain_events(
                         .set_editor_status("Artwork ready — Save metadata to embed it".into());
                 } else {
                     draft.lyrics = value.into();
+                    draft.lyrics_fingerprint = Default::default();
                 }
                 ui.dialogs().set_draft(draft);
                 update_images = true;

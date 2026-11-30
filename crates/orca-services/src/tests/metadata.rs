@@ -135,6 +135,22 @@ fn saved_editor_cover_is_embedded_and_invalid_cover_does_not_change_the_file() {
     let saved = library::scan_music_file(&path, &f.0.join("verify-artwork")).unwrap();
     assert_eq!(saved.title, "Edited again");
     assert!(saved.artwork.is_some());
+    let sidecar = path.with_extension("lrc");
+    fs::write(&sidecar, "[00:01.00]Sidecar stays external").unwrap();
+    let mut title_only: serde_json::Value =
+        serde_json::from_str(&b.metadata(path.to_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(title_only["lyrics"], "[00:01.00]Sidecar stays external");
+    title_only["title"] = "Changed title only".into();
+    b.save_metadata(&title_only.to_string()).unwrap();
+    assert_eq!(
+        fs::read_to_string(&sidecar).unwrap(),
+        "[00:01.00]Sidecar stays external"
+    );
+    fs::remove_file(sidecar).unwrap();
+    let saved = library::scan_music_file(&path, &f.0.join("verify-artwork")).unwrap();
+    assert_eq!(saved.title, "Changed title only");
+    assert!(saved.lyrics.is_none());
+    assert!(b.lyrics(path.to_str().unwrap()).unwrap().is_empty());
     db::set_lyrics(
         &b.conn,
         path.to_str().unwrap(),

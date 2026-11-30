@@ -17,6 +17,7 @@ fn install_text(ui: &OrcaWindow, models: &RuntimeModels, text: &str) {
     {
         let mut draft = ui.dialogs().get_draft();
         draft.lyrics = orca_services::original_lyrics(text).into();
+        draft.lyrics_fingerprint = Default::default();
         ui.dialogs().set_draft(draft);
         ui.dialogs()
             .set_editor_status("Lyrics ready - Save metadata to embed them".into());

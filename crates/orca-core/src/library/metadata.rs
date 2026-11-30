@@ -102,6 +102,22 @@ pub fn update_song_metadata_checked(
     remove_cover: bool,
     expected_version: Option<&str>,
 ) -> Result<(), String> {
+    update_song_metadata_checked_with_lyrics(
+        update,
+        cover_path,
+        remove_cover,
+        expected_version,
+        false,
+    )
+}
+
+pub fn update_song_metadata_checked_with_lyrics(
+    update: SongMetadataUpdate,
+    cover_path: Option<&Path>,
+    remove_cover: bool,
+    expected_version: Option<&str>,
+    preserve_lyrics: bool,
+) -> Result<(), String> {
     let cover = cover_path.map(read_cover).transpose()?;
     crate::atomic_file::edit_checked(Path::new(&update.path), expected_version, |staged| {
         let mut tagged_file = Probe::open(staged)
@@ -111,10 +127,11 @@ pub fn update_song_metadata_checked(
         if remove_cover || cover.is_some() {
             clear_all_pictures(&mut tagged_file);
         }
-        if update
-            .lyrics
-            .as_deref()
-            .is_none_or(|lyrics| lyrics.trim().is_empty())
+        if !preserve_lyrics
+            && update
+                .lyrics
+                .as_deref()
+                .is_none_or(|lyrics| lyrics.trim().is_empty())
         {
             let types: Vec<_> = tagged_file.tags().iter().map(Tag::tag_type).collect();
             for kind in types {
@@ -150,7 +167,9 @@ pub fn update_song_metadata_checked(
         set_optional_number(tag, ItemKey::TrackNumber, update.track_number);
         set_optional_number(tag, ItemKey::DiscNumber, update.disc_number);
         set_optional_text(tag, ItemKey::Genre, update.genre.as_deref());
-        set_optional_text(tag, ItemKey::Lyrics, update.lyrics.as_deref());
+        if !preserve_lyrics {
+            set_optional_text(tag, ItemKey::Lyrics, update.lyrics.as_deref());
+        }
         if let Some(advanced) = &update.advanced {
             let advisory = advanced
                 .explicit
