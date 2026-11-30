@@ -89,7 +89,10 @@ fn query_filter(query: &types::Query) -> String {
     let search = if query.search.trim().is_empty() {
         "?1 IS NOT NULL"
     } else {
-        "(s.title LIKE ?1 ESCAPE '\\' OR s.artist LIKE ?1 ESCAPE '\\' OR s.album LIKE ?1 ESCAPE '\\' OR s.format LIKE ?1 ESCAPE '\\')"
+        "(orca_lower(s.title) LIKE orca_lower(?1) ESCAPE '\\'
+          OR orca_lower(s.artist) LIKE orca_lower(?1) ESCAPE '\\'
+          OR orca_lower(s.album) LIKE orca_lower(?1) ESCAPE '\\'
+          OR orca_lower(s.format) LIKE orca_lower(?1) ESCAPE '\\')"
     };
     format!(
         "{search} AND ({}) AND (?2 IS NOT NULL AND ?3 IS NOT NULL)",

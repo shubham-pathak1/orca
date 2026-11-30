@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn song_search_folds_accented_letters() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    backend
+        .conn
+        .execute(
+            "INSERT INTO songs(path,title,artist,duration) VALUES('one.flac','One',?1,1000)",
+            ["Beyonc\u{e9}"],
+        )
+        .unwrap();
+    let query = types::Query {
+        search: "BEYONC\u{c9}".into(),
+        ..Default::default()
+    };
+    assert_eq!(backend.page(&query, 0, 128).unwrap().tracks.len(), 1);
+}
+
+#[test]
 fn artist_case_variants_share_tracks_counts_and_existing_portraits() {
     let f = Fixture::new();
     let b = f.backend();
