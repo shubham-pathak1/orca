@@ -120,13 +120,6 @@ impl Backend {
             .map_err(|e| e.to_string())?
             .token();
         let mut song = library::scan_music_file(Path::new(path), &self.data_dir.join("artwork"))?;
-        let saved = self.saved_lyrics(path)?;
-        let lyrics = crate::original_lyrics(&saved);
-        song.lyrics = if lyrics.trim().is_empty() {
-            None
-        } else {
-            Some(lyrics)
-        };
         let advanced = library::read_advanced_metadata(Path::new(path))?;
         if orca_core::atomic_file::FileVersion::read(Path::new(path))
             .map_err(|e| e.to_string())?
@@ -139,8 +132,9 @@ impl Backend {
             );
         }
         // Reconcile artwork with the verified file before presenting the editor.
-        db::save_songs_to_db(&self.conn, &[song.clone()])?;
+        db::save_songs_to_db(&self.conn, std::slice::from_ref(&song))?;
         self.scan.revision.fetch_add(1, Ordering::Relaxed);
+        let lyrics = crate::original_lyrics(&self.saved_lyrics(path)?);
         if song.artwork.is_none() {
             let artwork = self.track(path)?.artwork_original;
             song.artwork = (!artwork.is_empty()).then_some(artwork);
@@ -157,7 +151,7 @@ impl Backend {
                 track_number: song.track_number,
                 disc_number: song.disc_number,
                 genre: song.genre,
-                lyrics: song.lyrics,
+                lyrics: (!lyrics.trim().is_empty()).then_some(lyrics),
             },
             artwork: song.artwork,
             file_version,

@@ -61,6 +61,23 @@ fn saved_editor_cover_is_embedded_and_invalid_cover_does_not_change_the_file() {
     let scanned = library::scan_music_file(&path, &f.0.join("artwork")).unwrap();
     assert!(scanned.artwork.is_none());
     db::save_songs_to_db(&b.conn, &[scanned]).unwrap();
+    let sidecar = path.with_extension("lrc");
+    fs::write(&sidecar, "[00:01.00]Sidecar lyrics").unwrap();
+    assert_eq!(
+        b.read_metadata(path.to_str().unwrap())
+            .unwrap()
+            .fields
+            .lyrics
+            .as_deref(),
+        Some("[00:01.00]Sidecar lyrics")
+    );
+    fs::remove_file(sidecar).unwrap();
+    assert!(f
+        .backend()
+        .lyrics(path.to_str().unwrap())
+        .unwrap()
+        .is_empty());
+    assert_eq!(fs::read(&path).unwrap(), wave);
     let mut draft = serde_json::json!({"path":path,"title":"Edited title","artist":"Artist","album":"Album","album_artist":"Artist","cover_to_embed":f.0.join("missing.png")});
     let mut invalid_number = draft.clone();
     invalid_number["year"] = serde_json::json!(-1);
