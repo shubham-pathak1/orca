@@ -106,6 +106,7 @@ export global LibraryState {
     out property<string> table-sort: detail-key=="" ? sort : detail-sort;
     in-out property <bool> playlist-selection-mode: false;
     in-out property <int> playlist-selection-count: 0;
+    in-out property <bool> playlist-selection-pending: false;
     in-out property <int> playlist-selection-revision: 0;
     in-out property <string> detail-key;
     in-out property <string> detail-secondary;
@@ -156,6 +157,7 @@ export global LibraryState {
     callback open-group(string, string, string);
     callback go-back();
     callback playlist-selection(string, int);
+    callback playlist-range-loaded(int, [int]);
     pure callback playlist-song-selected(int, int)->bool;
 }
 

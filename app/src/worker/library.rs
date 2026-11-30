@@ -439,6 +439,29 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         let _ = events.send(Event::Playlists(backend.groups("playlists", "")?));
                         let _ = events.send(Event::Context(backend.track(&target)?));
                     }
+                    Request::PlaylistRange {
+                        query,
+                        first,
+                        last,
+                        token,
+                    } => {
+                        let ids = if query == catalog.query
+                            && catalog.generation == query_revision.load(Ordering::Relaxed)
+                            && query.kind == "playlists"
+                        {
+                            catalog
+                                .ids
+                                .get(first..=last)
+                                .unwrap_or_default()
+                                .iter()
+                                .filter_map(|id| i32::try_from(*id).ok())
+                                .collect()
+                        } else {
+                            Vec::new()
+                        };
+                        let _ =
+                            events.send(Event::PlaylistRangeLoaded(catalog.generation, token, ids));
+                    }
                     Request::PlaylistChoices(song_id) => {
                         let groups = backend
                             .groups("playlists", "")?

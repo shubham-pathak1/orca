@@ -278,6 +278,15 @@ pub(super) fn drain_events(
                     .into(),
                 );
             }
+            Event::PlaylistRangeLoaded(generation, token, ids) => {
+                let ids = if generation == worker.latest_query.load(Ordering::Relaxed) {
+                    ids
+                } else {
+                    Vec::new()
+                };
+                ui.library()
+                    .invoke_playlist_range_loaded(token, Rc::new(VecModel::from(ids)).into());
+            }
             Event::PlaylistChoices(song_id, groups, selected)
                 if ui.dialogs().get_playlist_picker_open()
                     && ui.player().get_now().id as i64 == song_id =>

@@ -1207,7 +1207,7 @@ export component SongsView inherits Rectangle {
                     font-weight: 700;
                     vertical-alignment: center;
                 }
-                if LibraryState.playlist-selection-mode && LibraryState.playlist-selection-count>0: TextButton {
+                if LibraryState.playlist-selection-mode && LibraryState.playlist-selection-count>0 && !LibraryState.playlist-selection-pending: TextButton {
                     x: table.width - 132px;
                     y: 0px;
                     width: 94px;

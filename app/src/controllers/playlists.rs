@@ -11,10 +11,40 @@ use std::{
     rc::Rc,
     sync::mpsc::Sender,
 };
+type PendingRange = Option<(i32, HashSet<i32>)>;
+
 pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
     let selected = Rc::new(RefCell::new(HashSet::<i32>::new()));
     let selection_anchor = Rc::new(Cell::new(None::<i32>));
     let drag_base = Rc::new(RefCell::new(HashSet::<i32>::new()));
+    let range_token = Rc::new(Cell::new(0_i32));
+    let pending_range = Rc::new(RefCell::new(PendingRange::None));
+    {
+        let selected = selected.clone();
+        let pending_range = pending_range.clone();
+        let weak = ui.as_weak();
+        ui.library().on_playlist_range_loaded(move |token, ids| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut pending = pending_range.borrow_mut();
+            if pending
+                .as_ref()
+                .is_none_or(|(current, _)| *current != token)
+            {
+                return;
+            }
+            let (_, mut chosen) = pending.take().unwrap();
+            chosen.extend(ids.iter());
+            ui.library()
+                .set_playlist_selection_count(chosen.len() as i32);
+            *selected.borrow_mut() = chosen;
+            ui.library().set_playlist_selection_pending(false);
+            ui.library().set_playlist_selection_revision(
+                ui.library()
+                    .get_playlist_selection_revision()
+                    .wrapping_add(1),
+            );
+        });
+    }
     {
         let selected = selected.clone();
         ui.library()
@@ -26,10 +56,18 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
         let selected = selected.clone();
         let selection_anchor = selection_anchor.clone();
         let drag_base = drag_base.clone();
+        let pending_range = pending_range.clone();
         let weak = ui.as_weak();
         let tx = tx.clone();
         ui.library().on_playlist_selection(move |action, song_id| {
             let Some(ui) = weak.upgrade() else { return };
+            if matches!(
+                action.as_str(),
+                "start" | "cancel" | "toggle" | "drag-start"
+            ) {
+                pending_range.borrow_mut().take();
+                ui.library().set_playlist_selection_pending(false);
+            }
 
             match action.as_str() {
                 "start"
@@ -68,12 +106,34 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                     } else {
                         selected.borrow().clone()
                     };
-                    for index in start..=end {
-                        if let Some(song) = songs.row_data(index as usize) {
-                            if song.id > 0 {
-                                chosen.insert(song.id);
-                            }
+                    let ids = (start..=end)
+                        .map(|index| {
+                            songs
+                                .row_data(index as usize)
+                                .and_then(|song| (song.id > 0).then_some(song.id))
+                        })
+                        .collect::<Option<Vec<_>>>();
+                    if let Some(ids) = ids {
+                        pending_range.borrow_mut().take();
+                        ui.library().set_playlist_selection_pending(false);
+                        chosen.extend(ids);
+                    } else {
+                        let token = range_token.get().wrapping_add(1);
+                        range_token.set(token);
+                        let (query, _) = super::browse::query(&ui);
+                        if tx
+                            .send(Request::PlaylistRange {
+                                query,
+                                first: start as usize,
+                                last: end as usize,
+                                token,
+                            })
+                            .is_ok()
+                        {
+                            *pending_range.borrow_mut() = Some((token, chosen));
+                            ui.library().set_playlist_selection_pending(true);
                         }
+                        return;
                     }
                     let count = chosen.len() as i32;
                     *selected.borrow_mut() = chosen;
@@ -83,7 +143,10 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                     selection_anchor.set(Some(song_id));
                     *drag_base.borrow_mut() = selected.borrow().clone();
                 }
-                "remove" if ui.library().get_playlist_selection_mode() => {
+                "remove"
+                    if ui.library().get_playlist_selection_mode()
+                        && !ui.library().get_playlist_selection_pending() =>
+                {
                     let song_ids: Vec<i64> =
                         selected.borrow().iter().map(|id| *id as i64).collect();
                     if !song_ids.is_empty() {
