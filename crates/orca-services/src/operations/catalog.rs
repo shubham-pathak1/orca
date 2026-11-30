@@ -27,7 +27,7 @@ pub(super) fn run(
                 .prepare("SELECT s.duration,s.album_artist,s.album,
                     COALESCE(NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),NULLIF(NULLIF(awa.artwork_path,'DELETED'),'')),
                     COALESCE(NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(awa.artwork_thumb_path,'DELETED'),''))
-                    FROM active_songs s LEFT JOIN album_artworks awa ON awa.album_key=s.album_artist || ':' || s.album
+                    FROM active_songs s LEFT JOIN album_artworks awa ON awa.album_key=album_artwork_key(s.album_artist,s.album)
                     WHERE s.id IN (SELECT song_id FROM song_primary_artists WHERE name=?1 COLLATE NOCASE) ORDER BY s.id")
                 .map_err(|e| e.to_string())?;
             let rows = statement
@@ -123,7 +123,7 @@ pub(super) fn run(
             if identity.kind == crate::operation_types::CollectionKind::Albums && !overridden {
                 use rusqlite::OptionalExtension;
                 let artwork: Option<String> = backend.conn.query_row(
-                    "SELECT COALESCE(NULLIF(a.artwork_path,'DELETED'),NULLIF(s.artwork_url,''),NULLIF(s.artwork_preview_url,''),NULLIF(s.artwork_thumb_url,'')) AS cover FROM active_songs s LEFT JOIN album_artworks a ON a.album_key=s.album_artist || ':' || s.album WHERE s.album=?1 AND s.album_artist=?2 AND cover IS NOT NULL ORDER BY s.disc_number,s.track_number,s.id LIMIT 1",
+                    "SELECT COALESCE(NULLIF(a.artwork_path,'DELETED'),NULLIF(s.artwork_url,''),NULLIF(s.artwork_preview_url,''),NULLIF(s.artwork_thumb_url,'')) AS cover FROM active_songs s LEFT JOIN album_artworks a ON a.album_key=album_artwork_key(s.album_artist,s.album) WHERE s.album=?1 AND s.album_artist=?2 AND cover IS NOT NULL ORDER BY s.disc_number,s.track_number,s.id LIMIT 1",
                     rusqlite::params![identity.key, identity.secondary], |row| row.get(0),
                 ).optional().map_err(|error| error.to_string())?;
                 response.artwork = artwork;
@@ -159,7 +159,7 @@ pub(super) fn run(
                     (key.to_string(), artwork, related)
                 }
                 "composers" | "years" => {
-                    let sql=format!("SELECT COALESCE(NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),NULLIF(NULLIF(awa.artwork_path,'DELETED'),'')) FROM active_songs s LEFT JOIN album_artworks awa ON awa.album_key=s.album_artist || ':' || s.album WHERE ({}) AND ?1 IS NOT NULL AND ?3 IS NOT NULL ORDER BY s.disc_number,s.track_number,s.id LIMIT 1",crate::catalog::predicate(kind));
+                    let sql=format!("SELECT COALESCE(NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),NULLIF(NULLIF(awa.artwork_path,'DELETED'),'')) FROM active_songs s LEFT JOIN album_artworks awa ON awa.album_key=album_artwork_key(s.album_artist,s.album) WHERE ({}) AND ?1 IS NOT NULL AND ?3 IS NOT NULL ORDER BY s.disc_number,s.track_number,s.id LIMIT 1",crate::catalog::predicate(kind));
                     let artwork = backend
                         .conn
                         .query_row(&sql, rusqlite::params!["", key, ""], |row| {

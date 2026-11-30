@@ -144,8 +144,8 @@ pub(super) fn run(
                         tx.execute(
                             "UPDATE album_artworks SET album_key=?1 WHERE album_key=?2",
                             [
-                                format!("{secondary}:{new_key}"),
-                                format!("{secondary}:{key}"),
+                                db::album_artwork_key(secondary, new_key),
+                                db::album_artwork_key(secondary, key),
                             ],
                         )
                         .map_err(|e| e.to_string())?;
@@ -155,7 +155,7 @@ pub(super) fn run(
             }
             for album in renamed_albums {
                 tx.execute("INSERT OR IGNORE INTO album_artworks(album_key,artwork_path,artwork_thumb_path) SELECT ?1,artwork_path,artwork_thumb_path FROM album_artworks WHERE album_key=?2",
-                    [format!("{new_key}:{album}"), format!("{key}:{album}")]).map_err(|e| e.to_string())?;
+                    [db::album_artwork_key(new_key, &album), db::album_artwork_key(key, &album)]).map_err(|e| e.to_string())?;
             }
             if let Some((full, thumb)) = cover {
                 // Removal applies to fetched artwork too; an older database cover
@@ -163,9 +163,10 @@ pub(super) fn run(
                 if full.is_empty() {
                     match kind {
                         "artists" => db::remove_artist_artwork(&tx, new_key)?,
-                        "albums" => {
-                            db::remove_album_artwork(&tx, &format!("{secondary}:{new_key}"))?
-                        }
+                        "albums" => db::remove_album_artwork(
+                            &tx,
+                            &db::album_artwork_key(secondary, new_key),
+                        )?,
                         _ => {}
                     }
                 }

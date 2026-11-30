@@ -78,9 +78,9 @@ pub fn liked_songs_summary(conn: &Connection) -> Result<LikedSongsSummary, Strin
     }
     let artwork = conn
         .query_row(
-            "SELECT COALESCE(NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),(SELECT NULLIF(NULLIF(a.artwork_path,'DELETED'),'') FROM album_artworks a WHERE a.album_key=s.album_artist || ':' || s.album),'')
+            "SELECT COALESCE(NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),(SELECT NULLIF(NULLIF(a.artwork_path,'DELETED'),'') FROM album_artworks a WHERE a.album_key=album_artwork_key(s.album_artist,s.album)),'')
              FROM liked_songs l CROSS JOIN active_songs s ON s.id=l.song_id
-             WHERE COALESCE(NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),(SELECT NULLIF(NULLIF(a.artwork_path,'DELETED'),'') FROM album_artworks a WHERE a.album_key=s.album_artist || ':' || s.album),'')!=''
+             WHERE COALESCE(NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),(SELECT NULLIF(NULLIF(a.artwork_path,'DELETED'),'') FROM album_artworks a WHERE a.album_key=album_artwork_key(s.album_artist,s.album)),'')!=''
              ORDER BY l.liked_at DESC,l.song_id DESC LIMIT 1",
             [],
             |row| row.get(0),

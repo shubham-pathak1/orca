@@ -13,6 +13,7 @@ const EXPLICIT_ADVISORY_MIGRATION: i64 = 6;
 const COMPOSER_MIGRATION: i64 = 7;
 const COMMA_ARTISTS_MIGRATION: i64 = 8;
 const SONG_CACHE_MIGRATION: i64 = 9;
+const ALBUM_ARTWORK_KEY_MIGRATION: i64 = 10;
 const LIKES_PREVIEW_VERSION: i64 = 3;
 const LIKES_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS liked_songs (
     song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
@@ -57,6 +58,18 @@ pub fn init_db(app_dir: PathBuf) -> Result<Connection, String> {
             let title: String = ctx.get(1)?;
             let name: String = ctx.get(2)?;
             Ok(crate::artist_credits::contains(&artist, &title, &name))
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    conn.create_scalar_function(
+        "album_artwork_key",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            Ok(super::album_artwork_key(
+                &ctx.get::<String>(0)?,
+                &ctx.get::<String>(1)?,
+            ))
         },
     )
     .map_err(|e| e.to_string())?;
@@ -255,6 +268,24 @@ fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
         "album_artist",
         "TEXT NOT NULL DEFAULT 'Unknown Artist'",
     )?;
+    if tx.execute(
+        "INSERT OR IGNORE INTO orca_schema_migrations(revision) VALUES(?1)",
+        [ALBUM_ARTWORK_KEY_MIGRATION],
+    )? != 0
+    {
+        tx.execute_batch(
+            "WITH pairs AS (
+                SELECT DISTINCT album_artist,album,album_artist || ':' || album AS legacy_key
+                FROM songs WHERE instr(album_artist, ':')>0 OR instr(album, ':')>0
+             ), matched AS (
+                SELECT legacy_key, MIN(hex(album_artist) || '|' || hex(album)) AS new_key
+                FROM pairs GROUP BY legacy_key HAVING COUNT(*)=1
+             )
+             INSERT OR IGNORE INTO album_artworks(album_key,artwork_path,artwork_thumb_path)
+             SELECT new_key,artwork_path,artwork_thumb_path FROM matched JOIN album_artworks
+             ON album_artworks.album_key=matched.legacy_key;",
+        )?;
+    }
     tx.execute_batch("CREATE INDEX IF NOT EXISTS idx_active_id ON songs(id) WHERE library_visible=1;
         CREATE INDEX IF NOT EXISTS idx_active_album_summary ON songs(album_artist,album,duration) WHERE library_visible=1;")?;
     // Reconciliation reads this narrow index instead of every wide metadata row.

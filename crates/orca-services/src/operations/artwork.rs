@@ -88,7 +88,7 @@ pub(super) fn run(
                 } else {
                     db::update_album_artwork(
                         &backend.conn,
-                        key,
+                        &db::album_artwork_key(artist, album),
                         Some(&paths.full),
                         Some(&paths.thumb),
                     )?;

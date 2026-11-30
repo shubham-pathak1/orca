@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn artwork_is_independent_for_album_names_that_share_a_legacy_key() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    for (path, artist, album) in [
+        ("one.flac", "Live:Studio", "Sessions"),
+        ("two.flac", "Live", "Studio:Sessions"),
+    ] {
+        backend.conn.execute(
+            "INSERT INTO songs(path,title,artist,album_artist,album,duration) VALUES(?1,'Song',?2,?2,?3,1000)",
+            params![path,artist,album],
+        ).unwrap();
+    }
+    db::update_album_artwork(
+        &backend.conn,
+        &db::album_artwork_key("Live:Studio", "Sessions"),
+        Some("one.jpg"),
+        None,
+    )
+    .unwrap();
+    db::update_album_artwork(
+        &backend.conn,
+        &db::album_artwork_key("Live", "Studio:Sessions"),
+        Some("two.jpg"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(backend.track("one.flac").unwrap().artwork, "one.jpg");
+    assert_eq!(backend.track("two.flac").unwrap().artwork, "two.jpg");
+}
+
+#[test]
 fn automatic_artwork_is_scoped_deduplicated_and_local_first() {
     use operation_types::{ArtworkDemand, CollectionIdentity, CollectionKind, OperationRequest};
     let fixture = Fixture::new();

@@ -248,7 +248,10 @@ pub fn get_all_songs(conn: &Connection) -> Result<Vec<LocalSong>, String> {
                     CASE WHEN s.artwork_url='DELETED' THEN NULL ELSE COALESCE(s.artwork_preview_url, awa.artwork_path) END,
                     s.lyrics, s.sample_rate, s.bitrate, s.bit_depth, s.format, s.modified_at, s.file_size, s.explicit_advisory, s.composer
              FROM songs s
-             LEFT JOIN album_artworks awa ON (s.album_artist || ':' || s.album) = awa.album_key"
+             LEFT JOIN album_artworks awa ON awa.album_key=CASE
+                WHEN instr(s.album_artist, ':')>0 OR instr(s.album, ':')>0
+                THEN hex(s.album_artist) || '|' || hex(s.album)
+                ELSE s.album_artist || ':' || s.album END"
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt

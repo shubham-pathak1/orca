@@ -39,15 +39,15 @@ pub fn get_artists(conn: &Connection) -> Result<Vec<ArtistEntry>, String> {
             "SELECT MIN(pa.name),COUNT(*),
                 (SELECT COALESCE(NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),NULLIF(NULLIF(awa.artwork_path,'DELETED'),'')) AS cover
                  FROM song_primary_artists p CROSS JOIN active_songs s ON s.id=p.song_id
-                 LEFT JOIN album_artworks awa ON awa.album_key=s.album_artist || ':' || s.album
+                 LEFT JOIN album_artworks awa ON awa.album_key=album_artwork_key(s.album_artist,s.album)
                  WHERE p.name=pa.name COLLATE NOCASE AND cover IS NOT NULL ORDER BY p.song_id LIMIT 1),
                 (SELECT COALESCE(NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(awa.artwork_thumb_path,'DELETED'),'')) AS cover
                  FROM song_primary_artists p CROSS JOIN active_songs s ON s.id=p.song_id
-                 LEFT JOIN album_artworks awa ON awa.album_key=s.album_artist || ':' || s.album
+                 LEFT JOIN album_artworks awa ON awa.album_key=album_artwork_key(s.album_artist,s.album)
                  WHERE p.name=pa.name COLLATE NOCASE AND cover IS NOT NULL ORDER BY p.song_id LIMIT 1),
                 (SELECT COALESCE(NULLIF(NULLIF(s.artwork_preview_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_url,'DELETED'),''),NULLIF(NULLIF(s.artwork_thumb_url,'DELETED'),''),NULLIF(NULLIF(awa.artwork_path,'DELETED'),'')) AS cover
                  FROM song_primary_artists p CROSS JOIN active_songs s ON s.id=p.song_id
-                 LEFT JOIN album_artworks awa ON awa.album_key=s.album_artist || ':' || s.album
+                 LEFT JOIN album_artworks awa ON awa.album_key=album_artwork_key(s.album_artist,s.album)
                  WHERE p.name=pa.name COLLATE NOCASE AND cover IS NOT NULL ORDER BY p.song_id LIMIT 1)
              FROM song_primary_artists pa CROSS JOIN active_songs s ON s.id=pa.song_id
              GROUP BY pa.name COLLATE NOCASE",
@@ -144,12 +144,12 @@ fn query_albums(
     let thumb = cover("artwork_thumb_url");
     let mut statement = conn
         .prepare(
-            &format!("SELECT s.album_artist || ':' || s.album AS key, s.album, s.album_artist, s.song_count, s.duration,
+            &format!("SELECT album_artwork_key(s.album_artist,s.album) AS key, s.album, s.album_artist, s.song_count, s.duration,
                     COALESCE(NULLIF(NULLIF(awa.artwork_path,'DELETED'),''),{preview},{original},{thumb}),
                     COALESCE(NULLIF(NULLIF(awa.artwork_thumb_path,'DELETED'),''),{thumb},{preview},{original}),s.year
              FROM (SELECT album_artist,album,COUNT(*) AS song_count,SUM(duration) AS duration,MIN(CASE WHEN year>0 THEN year END) AS year FROM active_songs s
                    {filter} GROUP BY album_artist,album) s
-             LEFT JOIN album_artworks awa ON (s.album_artist || ':' || s.album) = awa.album_key
+             LEFT JOIN album_artworks awa ON (album_artwork_key(s.album_artist,s.album)) = awa.album_key
              ORDER BY s.album COLLATE NOCASE ASC"),
         )
         .map_err(|error| error.to_string())?;
@@ -178,13 +178,13 @@ pub fn get_genres(conn: &Connection) -> Result<Vec<GenreEntry>, String> {
             "SELECT genre, COUNT(*),
                     (SELECT COALESCE(s2.artwork_preview_url, NULLIF(awa.artwork_path, 'DELETED'))
                      FROM active_songs s2
-                     LEFT JOIN album_artworks awa ON awa.album_key = s2.album_artist || ':' || s2.album
+                     LEFT JOIN album_artworks awa ON awa.album_key = album_artwork_key(s2.album_artist,s2.album)
                      WHERE s2.genre = s.genre
                        AND COALESCE(s2.artwork_preview_url, NULLIF(awa.artwork_path, 'DELETED')) IS NOT NULL
                      LIMIT 1),
                     (SELECT COALESCE(NULLIF(NULLIF(s2.artwork_thumb_url,'DELETED'),''), NULLIF(NULLIF(s2.artwork_preview_url,'DELETED'),''), NULLIF(NULLIF(s2.artwork_url,'DELETED'),''), NULLIF(NULLIF(awa.artwork_thumb_path,'DELETED'),''))
                      FROM active_songs s2
-                     LEFT JOIN album_artworks awa ON awa.album_key = s2.album_artist || ':' || s2.album
+                     LEFT JOIN album_artworks awa ON awa.album_key = album_artwork_key(s2.album_artist,s2.album)
                      WHERE s2.genre = s.genre
                        AND COALESCE(NULLIF(NULLIF(s2.artwork_thumb_url,'DELETED'),''), NULLIF(NULLIF(s2.artwork_preview_url,'DELETED'),''), NULLIF(NULLIF(s2.artwork_url,'DELETED'),''), NULLIF(NULLIF(awa.artwork_thumb_path,'DELETED'),'')) IS NOT NULL
                      LIMIT 1)

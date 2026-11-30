@@ -1,6 +1,23 @@
 use rusqlite::OptionalExtension;
 use rusqlite::{params, Connection};
 
+pub fn album_artwork_key(artist: &str, album: &str) -> String {
+    if !artist.contains(':') && !album.contains(':') {
+        return format!("{artist}:{album}");
+    }
+    // Colon-free storage separates encoded pairs from all legacy keys.
+    use std::fmt::Write;
+    let mut key = String::with_capacity((artist.len() + album.len()) * 2 + 1);
+    for byte in artist.bytes() {
+        let _ = write!(key, "{byte:02X}");
+    }
+    key.push('|');
+    for byte in album.bytes() {
+        let _ = write!(key, "{byte:02X}");
+    }
+    key
+}
+
 /// Read one identity after a durable cursor, without a library-sized job queue.
 pub fn next_artwork_collection(
     conn: &Connection,
@@ -25,7 +42,7 @@ pub fn collection_needs_artwork(
     let result = if let Some(album) = album {
         conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM active_songs WHERE album_artist=?1 AND album=?2)
-             AND NOT EXISTS(SELECT 1 FROM album_artworks WHERE album_key=?1 || ':' || ?2 AND NULLIF(artwork_path,'') IS NOT NULL)
+             AND NOT EXISTS(SELECT 1 FROM album_artworks WHERE album_key=album_artwork_key(?1,?2) AND NULLIF(artwork_path,'') IS NOT NULL)
              AND NOT EXISTS(SELECT 1 FROM active_songs WHERE album_artist=?1 AND album=?2 AND
              (NULLIF(artwork_url,'') IS NOT NULL OR NULLIF(artwork_preview_url,'') IS NOT NULL OR NULLIF(artwork_thumb_url,'') IS NOT NULL))",
             params![artist, album], |row| row.get(0),
@@ -116,9 +133,9 @@ pub fn get_albums_needing_artwork(
 ) -> Result<Vec<(String, String, String)>, String> {
     let mut statement = conn
         .prepare(
-            "SELECT DISTINCT s.album_artist || ':' || s.album, s.album, s.album_artist
+            "SELECT DISTINCT album_artwork_key(s.album_artist,s.album), s.album, s.album_artist
              FROM active_songs s
-             LEFT JOIN album_artworks aa ON (s.album_artist || ':' || s.album) = aa.album_key
+             LEFT JOIN album_artworks aa ON (album_artwork_key(s.album_artist,s.album)) = aa.album_key
              WHERE aa.artwork_path IS NULL
              ORDER BY s.album COLLATE NOCASE ASC",
         )

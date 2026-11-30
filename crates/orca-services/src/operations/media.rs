@@ -106,10 +106,11 @@ fn run_with_lyrics_lookup(
                     }
                 }
                 "albums" => {
+                    let key = album_storage_key(backend, key)?;
                     if remove {
-                        db::remove_album_artwork(&backend.conn, key)?;
+                        db::remove_album_artwork(&backend.conn, &key)?;
                     } else {
-                        db::update_album_artwork(&backend.conn, key, Some(image), None)?;
+                        db::update_album_artwork(&backend.conn, &key, Some(image), None)?;
                     }
                 }
                 "playlists" => db::update_playlist_cover(
@@ -144,6 +145,27 @@ fn run_with_lyrics_lookup(
         _ => return Err("Invalid media operation routing".into()),
     }
     Ok(response)
+}
+
+fn album_storage_key(backend: &Backend, legacy_key: &str) -> Result<String, String> {
+    let mut statement = backend
+        .conn
+        .prepare(
+            "SELECT DISTINCT album_artwork_key(album_artist,album) FROM active_songs
+         WHERE album_artist || ':' || album=?1 OR album_artwork_key(album_artist,album)=?1
+         LIMIT 2",
+        )
+        .map_err(|e| e.to_string())?;
+    let keys = statement
+        .query_map([legacy_key], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    match keys.as_slice() {
+        [key] => Ok(key.clone()),
+        [] if legacy_key.bytes().filter(|&byte| byte == b':').count() == 1 => Ok(legacy_key.into()),
+        _ => Err("Choose the album by both its name and album artist".into()),
+    }
 }
 
 #[cfg(test)]
