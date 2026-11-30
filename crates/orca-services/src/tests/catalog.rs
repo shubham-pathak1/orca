@@ -552,7 +552,14 @@ fn table_sorts_are_numeric_stable_and_shared_by_pages_and_playback() {
     assert_eq!(backend.locate(&query, "Z").unwrap(), 2);
     backend.conn.execute_batch("INSERT INTO songs(path,title,artist,duration) VALUES ('symbol.flac','#Intro','Band',1000),('unicode.flac',char(22812),'Band',1000);").unwrap();
     query.sort = "title-desc".into();
-    assert_eq!(backend.locate(&query, "#").unwrap(), 4);
+    assert_eq!(backend.locate(&query, "#").unwrap(), 0);
+    query.sort = "title-asc".into();
+    assert_eq!(backend.locate(&query, "#").unwrap(), 0);
+    backend
+        .conn
+        .execute("DELETE FROM songs WHERE path='symbol.flac'", [])
+        .unwrap();
+    assert_eq!(backend.locate(&query, "#").unwrap(), 3);
 }
 
 #[test]

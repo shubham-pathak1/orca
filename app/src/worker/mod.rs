@@ -37,7 +37,16 @@ use std::{
 // order can differ from alphabetical song order.
 fn catalog_letter_index(groups: &[Group], letter: &str) -> u32 {
     if letter == "#" {
-        return 0;
+        return groups
+            .iter()
+            .position(|group| {
+                !group
+                    .title
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_ascii_alphabetic())
+            })
+            .unwrap_or(0) as u32;
     }
     let letter = letter.to_uppercase();
     let titles: Vec<_> = groups.iter().map(|g| g.title.to_uppercase()).collect();

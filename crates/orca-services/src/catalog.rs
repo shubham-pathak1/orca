@@ -143,9 +143,14 @@ impl Backend {
             db::refresh_artist_index(&self.conn)?;
         }
         let (column, descending) = sort_column(&query.sort);
-        if column == "s.duration" || query.sort == "recent" {
+        if column == "s.duration" || query.sort == "recent" || letter == "#" {
             // Keep the displayed ordering and find the first matching title in it.
-            let sql=format!("WITH ranked AS (SELECT s.title,ROW_NUMBER() OVER (ORDER BY {})-1 AS position FROM active_songs s WHERE {}) SELECT COALESCE(MIN(position),0) FROM ranked WHERE upper(substr(title,1,1))=?4 OR (?4='#' AND upper(substr(title,1,1)) NOT BETWEEN 'A' AND 'Z')",query_order(query),query_filter(query));
+            let label = if column == "s.duration" || query.sort == "recent" {
+                "s.title"
+            } else {
+                column
+            };
+            let sql=format!("WITH ranked AS (SELECT {label} AS label,ROW_NUMBER() OVER (ORDER BY {})-1 AS position FROM active_songs s WHERE {}) SELECT COALESCE(MIN(position),0) FROM ranked WHERE upper(substr(label,1,1))=?4 OR (?4='#' AND upper(substr(label,1,1)) NOT BETWEEN 'A' AND 'Z')",query_order(query),query_filter(query));
             return self
                 .conn
                 .query_row(
@@ -160,12 +165,7 @@ impl Backend {
                 )
                 .map_err(|error| error.to_string());
         }
-        if letter == "#" && !descending {
-            return Ok(0);
-        }
-        let boundary = if letter == "#" {
-            format!("{column} >= 'A' COLLATE NOCASE AND ?4 IS NOT NULL")
-        } else if descending {
+        let boundary = if descending {
             format!("upper(substr({column},1,1)) > ?4 COLLATE NOCASE")
         } else {
             format!("{column} < ?4 COLLATE NOCASE")
