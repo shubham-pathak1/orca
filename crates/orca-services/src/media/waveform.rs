@@ -19,9 +19,14 @@ impl Backend {
         if let Some(peaks) = db::get_cached_waveform(&self.conn, path, buckets)? {
             return Ok(peaks);
         }
+        let file = std::path::Path::new(path);
+        let version = orca_core::atomic_file::FileVersion::read(file).map_err(|e| e.to_string())?;
         let peaks = audio_engine::compute_waveform_peaks_cancellable(path, buckets, &cancelled)?;
         if cancelled() {
             return Err("Waveform analysis cancelled".into());
+        }
+        if orca_core::atomic_file::FileVersion::read(file).map_err(|e| e.to_string())? != version {
+            return Err("Audio file changed during waveform analysis".into());
         }
         db::save_waveform(&self.conn, path, buckets, &peaks)?;
         Ok(peaks)

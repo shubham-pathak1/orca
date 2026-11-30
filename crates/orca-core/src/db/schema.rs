@@ -12,6 +12,7 @@ const LYRICS_SUPPRESSION_MIGRATION: i64 = 5;
 const EXPLICIT_ADVISORY_MIGRATION: i64 = 6;
 const COMPOSER_MIGRATION: i64 = 7;
 const COMMA_ARTISTS_MIGRATION: i64 = 8;
+const SONG_CACHE_MIGRATION: i64 = 9;
 const LIKES_PREVIEW_VERSION: i64 = 3;
 const LIKES_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS liked_songs (
     song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
@@ -261,6 +262,25 @@ fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     ensure_column(&tx, "songs", "file_size", "INTEGER")?;
     ensure_column(&tx, "songs", "file_identity", "TEXT")?;
     ensure_column(&tx, "songs", "scan_missing", "INTEGER NOT NULL DEFAULT 0")?;
+    if tx.execute(
+        "INSERT OR IGNORE INTO orca_schema_migrations(revision) VALUES(?1)",
+        [SONG_CACHE_MIGRATION],
+    )? != 0
+    {
+        tx.execute_batch(
+            "DELETE FROM lyrics WHERE NOT EXISTS(SELECT 1 FROM songs WHERE path=lyrics.song_path);
+             DELETE FROM waveforms WHERE buckets>=24;
+             CREATE TRIGGER IF NOT EXISTS lyrics_song_delete AFTER DELETE ON songs BEGIN
+                 DELETE FROM lyrics WHERE song_path=OLD.path;
+             END;
+             CREATE TRIGGER IF NOT EXISTS waveform_song_change AFTER UPDATE OF modified_at,file_size,file_identity ON songs
+             WHEN OLD.modified_at IS NOT NEW.modified_at OR OLD.file_size IS NOT NEW.file_size
+                 OR (OLD.file_identity IS NOT NULL AND OLD.file_identity IS NOT NEW.file_identity)
+             BEGIN
+                 DELETE FROM waveforms WHERE song_path=NEW.path;
+             END;",
+        )?;
+    }
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_scan_file_state ON songs(path,modified_at,file_size);
          CREATE INDEX IF NOT EXISTS idx_scan_file_identity ON songs(file_identity) WHERE file_identity IS NOT NULL;",

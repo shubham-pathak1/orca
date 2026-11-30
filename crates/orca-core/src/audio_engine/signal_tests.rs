@@ -49,6 +49,14 @@ impl Drop for Wav {
     }
 }
 
+#[test]
+fn short_non_silent_clip_fills_the_waveform() {
+    let wav = Wav::new(8000, 1, 16, &[10000; 1000]);
+    let peaks = super::compute_waveform_peaks(wav.0.to_str().unwrap(), 720).unwrap();
+    assert_eq!(peaks.len(), 720);
+    assert!(peaks.iter().all(|&peak| peak > 0.99));
+}
+
 fn capture(wav: &Wav, rate: u32, volume: f32, samples: usize, position: Duration) -> Vec<f32> {
     let (mixer, mut output) = mixer(2, rate);
     let sink = Sink::connect_new(&mixer, OutputFormat { channels: 2, rate });
