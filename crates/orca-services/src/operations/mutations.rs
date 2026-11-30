@@ -70,13 +70,17 @@ pub(super) fn run(
             let new_key = rename.unwrap_or(key);
             let old_identity = json!([kind, key, secondary]).to_string();
             let new_identity = json!([kind, new_key, secondary]).to_string();
-            let renamed_albums: Vec<String> = if kind == "artists" && rename.is_some() {
+            let renamed_albums: Vec<(String, String)> = if kind == "artists" && rename.is_some() {
                 let mut statement = backend
                     .conn
-                    .prepare("SELECT DISTINCT album FROM active_songs WHERE artist=?1 AND album_artist=?1")
+                    .prepare(
+                        "SELECT DISTINCT album,album_artist FROM active_songs
+                        WHERE trim(album_artist)=?1 COLLATE NOCASE AND id IN
+                        (SELECT song_id FROM song_primary_artists WHERE name=?1 COLLATE NOCASE)",
+                    )
                     .map_err(|e| e.to_string())?;
                 let albums = statement
-                    .query_map([key], |row| row.get(0))
+                    .query_map([key], |row| Ok((row.get(0)?, row.get(1)?)))
                     .map_err(|e| e.to_string())?;
                 albums
                     .collect::<Result<Vec<_>, _>>()
@@ -110,9 +114,9 @@ pub(super) fn run(
                 if let Some(entry) = overrides.remove(&old_identity) {
                     overrides.insert(new_identity.clone(), entry);
                 }
-                for album in &renamed_albums {
+                for (album, old_artist) in &renamed_albums {
                     if let Some(entry) = overrides
-                        .get(&json!(["albums", album, key]).to_string())
+                        .get(&json!(["albums", album, old_artist]).to_string())
                         .cloned()
                     {
                         overrides
@@ -173,9 +177,9 @@ pub(super) fn run(
                     _ => {}
                 }
             }
-            for album in renamed_albums {
+            for (album, old_artist) in renamed_albums {
                 tx.execute("INSERT OR IGNORE INTO album_artworks(album_key,artwork_path,artwork_thumb_path) SELECT ?1,artwork_path,artwork_thumb_path FROM album_artworks WHERE album_key=?2",
-                    [db::album_artwork_key(new_key, &album), db::album_artwork_key(key, &album)]).map_err(|e| e.to_string())?;
+                    [db::album_artwork_key(new_key, &album), db::album_artwork_key(&old_artist, &album)]).map_err(|e| e.to_string())?;
             }
             if let Some((full, thumb)) = cover {
                 // Removal applies to fetched artwork too; an older database cover

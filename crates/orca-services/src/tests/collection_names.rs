@@ -159,6 +159,31 @@ fn literal_comma_artist_keeps_one_card_and_its_portrait() {
 }
 
 #[test]
+fn collection_renames_preserve_literal_album_names_and_retag_case_variants() {
+    let f = Fixture::new();
+    let b = f.backend();
+    let path = track(&b, &f, 1, "Original");
+    b.save_metadata(&serde_json::json!({"path":path,"title":"Track","artist":"Artist","album_artist":"artist","album":"Original"}).to_string()).unwrap();
+    db::update_album_artwork(&b.conn, "artist:Original", Some("local.png"), None).unwrap();
+    b.operation(r#"{"action":"collection-edit","kind":"artists","key":"Artist","name":"Updated"}"#)
+        .unwrap();
+    let song = b.track(path.to_str().unwrap()).unwrap();
+    assert_eq!(song.album_artist, "Updated");
+    assert!(b
+        .groups("albums", "Original")
+        .unwrap()
+        .iter()
+        .any(|group| group.artwork == "local.png"));
+    b.operation(r#"{"action":"collection-edit","kind":"albums","key":"Original","secondary":"Updated","name":"Unknown"}"#).unwrap();
+    assert_eq!(b.track(path.to_str().unwrap()).unwrap().album, "Unknown");
+    assert!(b
+        .operation(
+            r#"{"action":"group-detail","kind":"albums","key":"Unknown","secondary":"Updated"}"#
+        )
+        .is_ok());
+}
+
+#[test]
 fn album_rename_replaces_stale_destination_artwork_with_original_artwork() {
     let fixture = Fixture::new();
     let backend = fixture.backend();

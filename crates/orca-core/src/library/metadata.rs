@@ -235,7 +235,11 @@ pub fn update_collection_name_checked(
                 set_text(tag, key.clone(), renamed_artist.as_deref().unwrap_or(name));
                 // Keep an existing matching album credit consistent. Guest or
                 // compilation album credits must retain their original value.
-                if kind == "artists" && tag.get_string(&ItemKey::AlbumArtist) == Some(old_name) {
+                if kind == "artists"
+                    && tag
+                        .get_string(&ItemKey::AlbumArtist)
+                        .is_some_and(|artist| artist.trim().eq_ignore_ascii_case(old_name))
+                {
                     set_text(tag, ItemKey::AlbumArtist, name);
                 }
             }

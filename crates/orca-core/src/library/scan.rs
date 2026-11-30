@@ -130,7 +130,11 @@ where
                     .or_else(|| Some(artist.clone())),
                 "Unknown Artist",
             );
-            let album = normalize_text(t.album().map(|a| a.to_string()), "Unknown Album");
+            let album = t
+                .album()
+                .map(|a| a.trim().to_owned())
+                .filter(|a| !a.is_empty())
+                .unwrap_or_else(|| "Unknown Album".into());
 
             let year = t.year().map(|y| y as i32).filter(|y| *y > 0);
             let track_number = t

@@ -16,6 +16,7 @@ const SONG_CACHE_MIGRATION: i64 = 9;
 const ALBUM_ARTWORK_KEY_MIGRATION: i64 = 10;
 const ALBUM_FOLDER_CACHE_MIGRATION: i64 = 11;
 const LITERAL_COMMA_ARTISTS_MIGRATION: i64 = 12;
+const LITERAL_ALBUM_NAMES_MIGRATION: i64 = 13;
 const LIKES_PREVIEW_VERSION: i64 = 3;
 const LIKES_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS liked_songs (
     song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
@@ -386,6 +387,16 @@ fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     )? != 0
     {
         tx.execute("INSERT OR IGNORE INTO artist_index_pending(song_id) SELECT id FROM songs WHERE instr(artist,',')>0", [])?;
+    }
+    if tx.execute(
+        "INSERT OR IGNORE INTO orca_schema_migrations(revision) VALUES(?1)",
+        [LITERAL_ALBUM_NAMES_MIGRATION],
+    )? != 0
+    {
+        tx.execute(
+            "UPDATE songs SET modified_at=NULL WHERE album='Unknown Album' AND modified_at IS NOT NULL",
+            [],
+        )?;
     }
     if version != MIN_READER_VERSION {
         tx.pragma_update(None, "user_version", MIN_READER_VERSION)?;
