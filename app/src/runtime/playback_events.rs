@@ -54,7 +54,7 @@ pub(super) fn apply_snapshot(
         p.path != snapshot.path
             || p.started.elapsed() > Duration::from_secs(2)
             || (snapshot.position_ms as f32 - p.target).abs() < 750.0
-            || !snapshot.error.is_empty()
+            || !snapshot.playback_error.is_empty()
     }) {
         *seek = None;
     }
@@ -92,9 +92,13 @@ pub(super) fn apply_snapshot(
     ui.player().set_volume(snapshot.volume);
     ui.lyrics()
         .set_active_line(lyrics::active(&lines.borrow(), position));
-    if !snapshot.error.is_empty() {
-        ui.shell()
-            .set_error(errors::friendly(&snapshot.error).into());
+    let mut previous_warning = player.scan_warning.borrow_mut();
+    if *previous_warning != snapshot.error {
+        if !snapshot.error.is_empty() {
+            ui.shell()
+                .set_error(errors::friendly(&snapshot.error).into());
+        }
+        *previous_warning = snapshot.error;
     }
 }
 
