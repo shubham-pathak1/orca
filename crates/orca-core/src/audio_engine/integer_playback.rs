@@ -100,6 +100,7 @@ impl Player {
         self.output.as_ref().unwrap().set_active(playing);
         let mut state = state.lock().unwrap();
         state.current_path = Some(path);
+        state.advance_track_generation();
         state.position_ms = position_ms;
         state.duration_ms = duration_ms;
         state.is_playing = playing;
@@ -261,6 +262,7 @@ pub(super) fn run<F: Fn(&str, u64)>(
                     player.position_ms = 0;
                     let mut state = state.lock().unwrap();
                     state.current_path = None;
+                    state.advance_track_generation();
                     state.position_ms = 0;
                     state.duration_ms = 0;
                     state.is_playing = false;
@@ -312,6 +314,7 @@ pub(super) fn run<F: Fn(&str, u64)>(
                 player.started = player.playing.then(Instant::now);
                 let mut state = state.lock().unwrap();
                 state.current_path = Some(start.path);
+                state.advance_track_generation();
                 state.duration_ms = start.duration_ms;
                 state.position_ms = 0;
                 drop(state);
@@ -367,7 +370,7 @@ pub(super) fn run<F: Fn(&str, u64)>(
                     if let Some(output) = &player.output {
                         output.set_active(false);
                     }
-                    state.lock().unwrap().is_playing = false;
+                    state.lock().unwrap().finish_track();
                     if let Some(callback) = callback {
                         callback("playback-ended", 0);
                     }

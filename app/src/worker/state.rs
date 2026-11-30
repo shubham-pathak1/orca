@@ -9,6 +9,8 @@ pub(super) struct PlaybackState {
     pub preloaded: String,
     pub planned_navigation: Option<Navigation>,
     pub ended: u64,
+    pub track_generation: u64,
+    pub stop_requested: bool,
     pub transitioned: u64,
     pub output_revision: u64,
     pub errors: PlaybackErrors,

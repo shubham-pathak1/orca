@@ -71,6 +71,8 @@ pub struct Snapshot {
     pub scanned: u64,
     pub revision: u64,
     pub ended: u64,
+    pub ended_generation: u64,
+    pub track_generation: u64,
     pub transitioned: u64,
     pub error: String,
     pub output: OutputStatus,

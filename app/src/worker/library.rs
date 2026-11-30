@@ -223,6 +223,8 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         playback.command(&backend, &events, audio, action)?;
                         if stop {
                             startup_restore = None;
+                            playback.stop_requested = true;
+                            playback.requested.clear();
                         }
                     }
                     Request::Seek { path, position_ms } if audio => {
@@ -682,7 +684,14 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                 {
                     playback.publish_queue(&backend, &events, &playback.path);
                 }
-                if snapshot.path == playback.requested {
+                let started_track = snapshot.track_generation != playback.track_generation;
+                playback.track_generation = snapshot.track_generation;
+                if snapshot.path.is_empty()
+                    || (started_track && snapshot.path == playback.requested)
+                {
+                    playback.stop_requested = false;
+                }
+                if started_track && snapshot.path == playback.requested {
                     playback.requested.clear();
                 }
                 if snapshot.transitioned != playback.transitioned {
@@ -719,8 +728,15 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         let _ = events.send(Event::Now(Track::default()));
                     }
                 }
-                if snapshot.ended != playback.ended {
-                    playback.ended = snapshot.ended;
+                let end_changed = snapshot.ended != playback.ended;
+                playback.ended = snapshot.ended;
+                if end_changed
+                    && snapshot.ended_generation == snapshot.track_generation
+                    && !snapshot.path.is_empty()
+                    && !snapshot.playing
+                    && playback.requested.is_empty()
+                    && !playback.stop_requested
+                {
                     let mut planned = playback.navigation.clone();
                     if let Some(next) = planned.next_compact(&playback.path, false, true, |id| {
                         backend.path_for_id(id).ok().flatten()

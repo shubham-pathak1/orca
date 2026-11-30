@@ -52,7 +52,6 @@ pub struct Backend {
     audio_tx: Option<mpsc::Sender<AudioCommand>>,
     playback: Arc<Mutex<PlaybackState>>,
     audio_thread: Option<JoinHandle<()>>,
-    ended: Arc<AtomicU64>,
     transitioned: Arc<AtomicU64>,
     session_lyrics: Mutex<media::lyrics::SessionLyrics>,
     group_cache: RefCell<HashMap<String, catalog::GroupCacheEntry>>,

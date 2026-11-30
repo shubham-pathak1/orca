@@ -29,6 +29,12 @@ pub struct PlaybackState {
     pub is_playing: bool,
     pub volume: f32,
     #[serde(default)]
+    pub track_generation: u64,
+    #[serde(default)]
+    pub ended_generation: u64,
+    #[serde(default)]
+    pub ended: u64,
+    #[serde(default)]
     pub error: String,
     #[serde(default)]
     pub error_revision: u64,
@@ -44,10 +50,25 @@ impl Default for PlaybackState {
             duration_ms: 0,
             is_playing: false,
             volume: 1.0,
+            track_generation: 0,
+            ended_generation: 0,
+            ended: 0,
             error: String::new(),
             error_revision: 0,
             output: OutputStatus::default(),
         }
+    }
+}
+
+impl PlaybackState {
+    fn advance_track_generation(&mut self) {
+        self.track_generation = self.track_generation.wrapping_add(1);
+    }
+
+    fn finish_track(&mut self) {
+        self.is_playing = false;
+        self.ended_generation = self.track_generation;
+        self.ended = self.ended.wrapping_add(1);
     }
 }
 

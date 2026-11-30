@@ -67,20 +67,14 @@ pub fn new_backend(data_dir: &str, audio: bool) -> Result<Box<Backend>, String> 
         .map_err(|e| e.to_string())?;
     super::media::recover_metadata(&conn, &data_dir)?;
     artwork_migration::localize(&conn, &data_dir)?;
-    let ended = Arc::new(AtomicU64::new(0));
     let transitioned = Arc::new(AtomicU64::new(0));
     let (audio_tx, playback, audio_thread) = if audio {
-        let ended = ended.clone();
         let transitioned = transitioned.clone();
         let (tx, state, _, handle) =
-            audio_engine::spawn_audio_thread_managed(Some(move |event: &str, _| match event {
-                "playback-ended" => {
-                    ended.fetch_add(1, Ordering::Relaxed);
-                }
-                "track-transitioned" => {
+            audio_engine::spawn_audio_thread_managed(Some(move |event: &str, _| {
+                if event == "track-transitioned" {
                     transitioned.fetch_add(1, Ordering::Relaxed);
                 }
-                _ => {}
             }));
         (Some(tx), state, Some(handle))
     } else {
@@ -94,7 +88,6 @@ pub fn new_backend(data_dir: &str, audio: bool) -> Result<Box<Backend>, String> 
         audio_tx,
         playback,
         audio_thread,
-        ended,
         transitioned,
         session_lyrics: Mutex::new(super::media::lyrics::SessionLyrics::default()),
         group_cache: RefCell::new(std::collections::HashMap::new()),

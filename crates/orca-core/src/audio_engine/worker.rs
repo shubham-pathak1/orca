@@ -502,6 +502,7 @@ where
 
                                 if let Ok(mut s) = thread_state.lock() {
                                     s.current_path = Some(path);
+                                    s.advance_track_generation();
                                     s.is_playing = true;
                                     s.position_ms = 0;
                                     s.duration_ms = d;
@@ -549,6 +550,7 @@ where
 
                                 if let Ok(mut s) = thread_state.lock() {
                                     s.current_path = Some(path);
+                                    s.advance_track_generation();
                                     s.is_playing = false;
                                     s.position_ms = position_base_ms;
                                     s.duration_ms = d;
@@ -601,6 +603,7 @@ where
 
                                     if let Ok(mut s) = thread_state.lock() {
                                         s.current_path = Some(path);
+                                        s.advance_track_generation();
                                         s.is_playing = true;
                                         s.position_ms = 0;
                                         s.duration_ms = d;
@@ -728,6 +731,7 @@ where
                                     primary.pause();
                                 }
                                 if let Ok(mut s) = thread_state.lock() {
+                                    s.advance_track_generation();
                                     s.position_ms = position_base_ms;
                                     s.duration_ms = duration;
                                     s.is_playing = playing;
@@ -789,6 +793,7 @@ where
                         playing = false;
                         if let Ok(mut s) = thread_state.lock() {
                             s.current_path = None;
+                            s.advance_track_generation();
                             s.position_ms = 0;
                             s.duration_ms = 0;
                             s.is_playing = false;
@@ -893,6 +898,7 @@ where
                         if let Ok(mut s) = thread_state.lock() {
                             s.output.source_sample_rate = rate;
                             s.current_path = Some(path.clone());
+                            s.advance_track_generation();
                             s.duration_ms = d;
                             s.position_ms = 0;
                             s.is_playing = true;
@@ -963,7 +969,7 @@ where
                 playing = false;
                 track_started_at = None;
                 if let Ok(mut s) = thread_state.lock() {
-                    s.is_playing = false;
+                    s.finish_track();
                 }
                 if let Some(ref cb) = event_callback {
                     cb("playback-ended", 0);
