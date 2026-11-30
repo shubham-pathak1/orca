@@ -89,11 +89,15 @@ pub(super) fn run(
                 return Err("Invalid collection settings; the edit was not saved".into());
             }
             if let Some(name) = rename {
-                if backend
-                    .raw_groups(kind, "")?
-                    .iter()
-                    .any(|g| g.key == name && g.secondary == secondary)
-                {
+                if backend.raw_groups(kind, "")?.iter().any(|group| {
+                    group.secondary == secondary
+                        && group.key != key
+                        && if kind == "artists" {
+                            group.key.eq_ignore_ascii_case(name)
+                        } else {
+                            group.key == name
+                        }
+                }) {
                     return Err(
                         "A collection with this name already exists. Choose a different name."
                             .into(),
@@ -141,12 +145,19 @@ pub(super) fn run(
                         .map_err(|e| e.to_string())?;
                     }
                     "albums" => {
+                        let old_album = db::album_artwork_key(secondary, key);
+                        let new_album = db::album_artwork_key(secondary, new_key);
                         tx.execute(
-                            "UPDATE album_artworks SET album_key=?1 WHERE album_key=?2",
-                            [
-                                db::album_artwork_key(secondary, new_key),
-                                db::album_artwork_key(secondary, key),
-                            ],
+                            "INSERT INTO album_artworks(album_key,artwork_path,artwork_thumb_path)
+                             SELECT ?1,artwork_path,artwork_thumb_path FROM album_artworks WHERE album_key=?2
+                             ON CONFLICT(album_key) DO UPDATE SET artwork_path=excluded.artwork_path,
+                                 artwork_thumb_path=excluded.artwork_thumb_path",
+                            [&new_album, &old_album],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        tx.execute(
+                            "DELETE FROM album_artworks WHERE album_key=?1",
+                            [&old_album],
                         )
                         .map_err(|e| e.to_string())?;
                     }

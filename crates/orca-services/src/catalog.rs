@@ -66,7 +66,7 @@ pub(super) fn predicate(kind: &str) -> &'static str {
         "albums" => "s.album = ?2 AND s.album_artist = ?3",
         "composers" => "trim(s.composer)=?2",
         "years" => "s.year>0 AND CAST(s.year AS TEXT)=?2",
-        "genres" => "(s.genre = ?2 OR (?2='Unknown' AND s.genre IS NULL))",
+        "genres" => "s.genre = ?2",
         "folders" if cfg!(windows) => "replace(s.path,char(92),'/') >= (rtrim(replace(?2,char(92),'/'),'/') || '/') COLLATE NOCASE AND replace(s.path,char(92),'/') < (rtrim(replace(?2,char(92),'/'),'/') || '0') COLLATE NOCASE",
         "folders" => "s.path >= (rtrim(?2,'/') || '/') COLLATE BINARY AND s.path < (rtrim(?2,'/') || '0') COLLATE BINARY",
         "playlists" => {
@@ -410,7 +410,7 @@ impl Backend {
             )
             .map_err(|error| error.to_string())?;
         let albums = self.conn.query_row("SELECT COUNT(*) FROM (SELECT 1 FROM songs INDEXED BY idx_active_album_summary WHERE library_visible=1 GROUP BY album_artist,album)", [], |row| row.get(0)).map_err(|error| error.to_string())?;
-        let genres = self.conn.query_row("SELECT COUNT(DISTINCT COALESCE(genre,'Unknown')) FROM songs INDEXED BY idx_active_genre WHERE library_visible=1", [], |row| row.get(0)).map_err(|error| error.to_string())?;
+        let genres = self.conn.query_row("SELECT COUNT(DISTINCT genre) FROM songs INDEXED BY idx_active_genre WHERE library_visible=1 AND genre!=''", [], |row| row.get(0)).map_err(|error| error.to_string())?;
         db::refresh_artist_index(&self.conn)?;
         let artists = self.conn.query_row("SELECT COUNT(DISTINCT pa.name COLLATE NOCASE) FROM song_primary_artists pa JOIN songs s INDEXED BY idx_active_id ON s.id=pa.song_id WHERE s.library_visible=1", [], |row| row.get(0)).map_err(|error| error.to_string())?;
         let playlists = self

@@ -122,3 +122,102 @@ fn collection_preflight_refuses_missing_and_read_only_sources_before_any_write()
     assert_eq!(fs::read(&a).unwrap(), before);
     assert!(b.collection_overrides().unwrap().is_empty());
 }
+
+#[test]
+fn album_rename_replaces_stale_destination_artwork_with_original_artwork() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    let path = track(&backend, &fixture, 1, "Original");
+    for (album, cover) in [("Original", "original.png"), ("Destination", "stale.png")] {
+        db::update_album_artwork(
+            &backend.conn,
+            &db::album_artwork_key("Artist", album),
+            Some(cover),
+            None,
+        )
+        .unwrap();
+    }
+    backend.operation(r#"{"action":"collection-edit","kind":"albums","key":"Original","secondary":"Artist","name":"Destination"}"#).unwrap();
+    assert_eq!(
+        library::scan_music_file(&path, &fixture.0.join("artwork"))
+            .unwrap()
+            .album,
+        "Destination"
+    );
+    let covers = backend
+        .conn
+        .query_row(
+            "SELECT COUNT(*), MIN(artwork_path) FROM album_artworks",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        )
+        .unwrap();
+    assert_eq!(covers, (1, "original.png".into()));
+}
+
+#[test]
+fn artist_rename_rejects_case_insensitive_collisions_and_allows_case_only_changes() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    let original = track(&backend, &fixture, 1, "First");
+    let other = track(&backend, &fixture, 2, "Second");
+    backend.save_metadata(&serde_json::json!({
+        "path":other,"title":"Second","artist":"target artist","album":"Second","album_artist":"target artist"
+    }).to_string()).unwrap();
+    let before = fs::read(&original).unwrap();
+    let result = backend.operation(
+        r#"{"action":"collection-edit","kind":"artists","key":"Artist","name":"TARGET ARTIST"}"#,
+    );
+    assert!(result.unwrap_err().contains("already exists"));
+    assert_eq!(fs::read(&original).unwrap(), before);
+    backend
+        .operation(
+            r#"{"action":"collection-edit","kind":"artists","key":"Artist","name":"ARTIST"}"#,
+        )
+        .unwrap();
+    assert_eq!(
+        backend.track(original.to_str().unwrap()).unwrap().artist,
+        "ARTIST"
+    );
+}
+
+#[test]
+fn renaming_the_literal_unknown_genre_leaves_untagged_tracks_alone() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    let tagged = track(&backend, &fixture, 1, "Album");
+    let untagged = track(&backend, &fixture, 2, "Album");
+    let missing_tag = track(&backend, &fixture, 3, "Album");
+    for (path, genre) in [
+        (&tagged, Some("Unknown")),
+        (&untagged, None),
+        (&missing_tag, Some("")),
+    ] {
+        backend.save_metadata(&serde_json::json!({
+            "path":path,"title":"Track","artist":"Artist","album":"Album","album_artist":"Artist","genre":genre
+        }).to_string()).unwrap();
+    }
+    let card = backend.groups("genres", "").unwrap().pop().unwrap();
+    assert_eq!(card.key, "Unknown");
+    let query = types::Query {
+        kind: "genres".into(),
+        key: card.key,
+        ..Default::default()
+    };
+    assert_eq!(card.count, 1);
+    assert_eq!(backend.page(&query, 0, 10).unwrap().total, 1);
+    let untagged_before = fs::read(&untagged).unwrap();
+    let empty_before = fs::read(&missing_tag).unwrap();
+    backend
+        .operation(
+            r#"{"action":"collection-edit","kind":"genres","key":"Unknown","name":"Experimental"}"#,
+        )
+        .unwrap();
+    assert_eq!(
+        backend.track(tagged.to_str().unwrap()).unwrap().genre,
+        "Experimental"
+    );
+    assert_eq!(backend.statistics().unwrap().genres, 1);
+    assert_eq!(fs::read(&untagged).unwrap(), untagged_before);
+    assert_eq!(fs::read(&missing_tag).unwrap(), empty_before);
+}
