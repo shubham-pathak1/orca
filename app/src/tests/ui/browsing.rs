@@ -880,10 +880,25 @@ pub(super) fn verify_controller(ui: &OrcaWindow) {
     ui.library().invoke_navigate_page("artists".into());
     ui.library().set_detail_key("".into());
     ui.library().set_detail_secondary("".into());
+    ui.library().set_catalog_loading(true);
+    ui.library().invoke_open_group_on_page(
+        "albums".into(),
+        "Album".into(),
+        "Artist".into(),
+        "Album".into(),
+    );
+    assert_eq!(ui.shell().get_view(), "artists");
+    assert_eq!(ui.library().get_search(), "velvet");
+    assert!(ui.library().get_detail_key().is_empty());
+    assert!(requests.try_recv().is_err());
     ui.library().set_catalog_loading(false);
     ui.library().set_catalog_scroll_y(420.0);
-    ui.library()
-        .invoke_open_group("Artist".into(), "".into(), "Artist".into());
+    ui.library().invoke_open_group_on_page(
+        "artists".into(),
+        "Artist".into(),
+        "".into(),
+        "Artist".into(),
+    );
     assert_eq!(ui.library().get_detail_key(), "Artist");
     assert!(ui.library().get_search().is_empty());
     std::thread::sleep(Duration::from_millis(3));

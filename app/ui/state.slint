@@ -167,6 +167,15 @@ export global LibraryState {
     callback refresh();
     callback folder-action(string, string);
     callback open-group(string, string, string);
+    callback open-group-on-page(string, string, string, string);
+    open-group-on-page(page, key, secondary, title)=>{
+        if !catalog-loading && key!="" {
+            if AppState.view!=page {
+                switch-page(page);
+            }
+            open-group(key,secondary,title);
+        }
+    }
     callback go-back();
     callback playlist-selection(string, int);
     callback playlist-range-loaded(int, [int]);

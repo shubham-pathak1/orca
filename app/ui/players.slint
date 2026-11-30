@@ -144,8 +144,7 @@ export component PlayerBar inherits Rectangle {
                                 mouse-cursor: MouseCursor.pointer;
                                 clicked=>{
                                     AppState.unfocus();
-                                    if AppState.view!="artists" { LibraryState.switch-page("artists"); }
-                                    LibraryState.open-group(PlayerState.now.artist,"",PlayerState.now.artist);
+                                    LibraryState.open-group-on-page("artists",PlayerState.now.artist,"",PlayerState.now.artist);
                                 }
                             }
                             Rectangle {
@@ -175,8 +174,7 @@ export component PlayerBar inherits Rectangle {
                                 mouse-cursor: MouseCursor.pointer;
                                 clicked=>{
                                     AppState.unfocus();
-                                    if AppState.view!="albums" { LibraryState.switch-page("albums"); }
-                                    LibraryState.open-group(PlayerState.now.album,PlayerState.now.album-artist,PlayerState.now.album);
+                                    LibraryState.open-group-on-page("albums",PlayerState.now.album,PlayerState.now.album-artist,PlayerState.now.album);
                                 }
                             }
                             Rectangle {
@@ -1110,12 +1108,11 @@ export component FullPlayer inherits Rectangle {
                             PlayerState.player-activity();
                         }
                         mouse-cursor: MouseCursor.pointer;
-                        enabled: PlayerState.now.artist!="";
+                        enabled: PlayerState.now.artist!="" && !LibraryState.catalog-loading;
                         clicked=>{
                             AppState.unfocus();
                             PlayerState.full-player=false;
-                            if AppState.view!="artists" { LibraryState.switch-page("artists"); }
-                            LibraryState.open-group(PlayerState.now.artist,"",PlayerState.now.artist);
+                            LibraryState.open-group-on-page("artists",PlayerState.now.artist,"",PlayerState.now.artist);
                         }
                     }
                     Rectangle {
@@ -1144,6 +1141,7 @@ export component FullPlayer inherits Rectangle {
                         text: @markdown("\{PlayerState.now.album}");
                     }
                     full-album-hover:=TouchArea {
+                        enabled: !LibraryState.catalog-loading;
                         moved=>{
                             PlayerState.player-activity();
                         }
@@ -1151,8 +1149,7 @@ export component FullPlayer inherits Rectangle {
                         clicked=>{
                             AppState.unfocus();
                             PlayerState.full-player=false;
-                            if AppState.view!="albums" { LibraryState.switch-page("albums"); }
-                            LibraryState.open-group(PlayerState.now.album,PlayerState.now.album-artist,PlayerState.now.album);
+                            LibraryState.open-group-on-page("albums",PlayerState.now.album,PlayerState.now.album-artist,PlayerState.now.album);
                         }
                     }
                     Rectangle {

@@ -24,10 +24,8 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
             {
                 return;
             }
-            if ui.shell().get_view() != kind {
-                ui.library().invoke_switch_page(kind);
-            }
-            ui.library().invoke_open_group(key.clone(), secondary, key);
+            ui.library()
+                .invoke_open_group_on_page(kind, key.clone(), secondary, key);
         }
     });
     ui.player().on_like_song({
