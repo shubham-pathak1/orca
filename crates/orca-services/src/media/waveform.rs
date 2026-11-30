@@ -17,7 +17,9 @@ impl Backend {
         self.track(path)?;
         let buckets = (buckets as usize).clamp(32, audio_engine::MAX_WAVEFORM_BUCKETS);
         if let Some(peaks) = db::get_cached_waveform(&self.conn, path, buckets)? {
-            return Ok(peaks);
+            if peaks.len() == buckets && peaks.iter().all(|peak| (0.0..=1.0).contains(peak)) {
+                return Ok(peaks);
+            }
         }
         let file = std::path::Path::new(path);
         let version = orca_core::atomic_file::FileVersion::read(file).map_err(|e| e.to_string())?;
