@@ -434,7 +434,7 @@ pub fn reconcile_missing_song(conn: &Connection, id: i64) -> Result<(), String> 
     let hidden = conn
         .execute(
             "UPDATE songs SET scan_missing=1, library_visible=0
-         WHERE id=?1 AND file_identity IS NOT NULL AND (
+         WHERE id=?1 AND (
              EXISTS(SELECT 1 FROM liked_songs WHERE song_id=?1)
              OR EXISTS(SELECT 1 FROM playlist_songs WHERE song_id=?1)
          )",
@@ -489,6 +489,45 @@ mod tests {
             "album_artist": "Artist", "album": "Album", "duration": 1000
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn missing_legacy_song_preserves_its_like_and_playlist() {
+        let fixture = Fixture::new();
+        let conn = fixture.connection.as_ref().unwrap();
+        let track = song("legacy.wav");
+        save_songs_to_db(conn, std::slice::from_ref(&track)).unwrap();
+        let id = conn
+            .query_row(
+                "SELECT id FROM songs WHERE path='legacy.wav' AND file_identity IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let playlist = crate::db::create_playlist(conn, "Preserve", None).unwrap();
+        crate::db::add_to_playlist(conn, playlist, id).unwrap();
+        crate::db::set_song_liked(conn, id, true).unwrap();
+        reconcile_missing_song(conn, id).unwrap();
+        assert!(conn
+            .query_row(
+                "SELECT scan_missing AND NOT library_visible FROM songs WHERE id=?1",
+                [id],
+                |row| row.get::<_, bool>(0)
+            )
+            .unwrap());
+        save_scanned_songs(conn, &[(track, None)], &[]).unwrap();
+        assert_eq!(
+            crate::db::get_song_playlist_ids(conn, id).unwrap(),
+            [playlist]
+        );
+        assert!(crate::db::is_song_liked(conn, id).unwrap());
+        assert!(conn
+            .query_row(
+                "SELECT library_visible FROM songs WHERE id=?1",
+                [id],
+                |row| row.get::<_, bool>(0)
+            )
+            .unwrap());
     }
 
     #[test]
