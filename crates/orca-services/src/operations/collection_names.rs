@@ -13,6 +13,16 @@ pub(super) fn rename(
     stop: Option<&AtomicBool>,
 ) -> Result<(), String> {
     let kind = identity.kind.as_str();
+    if kind == "artists"
+        && !matches!(
+            orca_core::artist_credits::primary_artists(name, "").as_slice(),
+            [artist] if artist == name
+        )
+    {
+        return Err(
+            "Enter one artist name. This name would be read as multiple artist credits.".into(),
+        );
+    }
     let paths = backend.context_paths(&Query {
         kind: kind.into(),
         key: identity.key.clone(),

@@ -139,10 +139,17 @@ pub(super) fn run(
                 match kind {
                     "artists" => {
                         tx.execute(
-                            "UPDATE artist_artworks SET artist_name=?1 WHERE artist_name=?2",
+                            "INSERT INTO artist_artworks(artist_name,artwork_path,artwork_thumb_path)
+                             SELECT ?1,artwork_path,artwork_thumb_path FROM artist_artworks
+                             WHERE artist_name=?2 COLLATE NOCASE
+                             ORDER BY (artist_name=?2) DESC,artist_name LIMIT 1
+                             ON CONFLICT(artist_name) DO UPDATE SET artwork_path=excluded.artwork_path,
+                                 artwork_thumb_path=excluded.artwork_thumb_path",
                             [new_key, key],
                         )
                         .map_err(|e| e.to_string())?;
+                        tx.execute("DELETE FROM artist_artworks WHERE artist_name=?1 COLLATE NOCASE AND artist_name!=?2", [key,new_key])
+                            .map_err(|e| e.to_string())?;
                     }
                     "albums" => {
                         let old_album = db::album_artwork_key(secondary, key);

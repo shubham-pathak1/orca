@@ -146,6 +146,19 @@ fn collection_renames_keep_lyrics_and_refuse_stale_disk_tags() {
 }
 
 #[test]
+fn literal_comma_artist_keeps_one_card_and_its_portrait() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    track(&backend, &fixture, 1, "Original");
+    db::update_artist_artwork(&backend.conn, "artist", Some("portrait.png"), None).unwrap();
+    backend.operation(r#"{"action":"collection-edit","kind":"artists","key":"Artist","name":"Tyler, The Creator"}"#).unwrap();
+    let groups = backend.groups("artists", "").unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].key, "Tyler, The Creator");
+    assert_eq!(groups[0].artwork, "portrait.png");
+}
+
+#[test]
 fn album_rename_replaces_stale_destination_artwork_with_original_artwork() {
     let fixture = Fixture::new();
     let backend = fixture.backend();

@@ -366,7 +366,12 @@ mod link_tests {
             (" Band ; Guest ", "Song", vec!["Band", "Guest"]),
             ("Band feat. Guest", "Song", vec!["Band"]),
             ("Band; Guest", "Song (feat. Guest)", vec!["Band"]),
-            ("Earth, Wind & Fire", "Song", vec!["Earth", "Wind & Fire"]),
+            ("Earth, Wind & Fire", "Song", vec!["Earth, Wind & Fire"]),
+            (
+                "Tyler, The Creator, Guest",
+                "Song",
+                vec!["Tyler, The Creator", "Guest"],
+            ),
             (
                 "Grover Washington, Jr.",
                 "Song",

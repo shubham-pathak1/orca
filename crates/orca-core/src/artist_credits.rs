@@ -49,13 +49,40 @@ fn credited_in(featured: &str, name: &str) -> bool {
 }
 
 fn primary_credit_spans(artist: &str) -> Vec<(usize, &str)> {
+    const COMMA_NAMES: &[&str] = &[
+        "tyler, the creator",
+        "earth, wind & fire",
+        "blood, sweat & tears",
+        "peter, paul and mary",
+    ];
     let mut result = Vec::new();
     let mut base = 0;
     for credit in artist.split(';') {
         let primary = primary_part(credit);
         let offset = base + credit.find(primary).unwrap_or(0);
+        let literal_ranges: Vec<_> = if primary.contains(',') {
+            let lower = primary.to_ascii_lowercase();
+            COMMA_NAMES
+                .iter()
+                .flat_map(|name| {
+                    lower.match_indices(*name).filter_map(|(at, matched)| {
+                        let before = primary[..at].trim_end();
+                        let end = at + matched.len();
+                        let after = primary[end..].trim_start();
+                        ((before.is_empty() || before.ends_with(','))
+                            && (after.is_empty() || after.starts_with(',')))
+                        .then_some(at..end)
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut start = 0;
         for (at, _) in primary.match_indices(',') {
+            if literal_ranges.iter().any(|range| range.contains(&at)) {
+                continue;
+            }
             let following = primary[at + 1..]
                 .split(',')
                 .next()
