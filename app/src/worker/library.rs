@@ -6,7 +6,7 @@ use crate::persistence::{read_json, write_json};
 use crate::{
     operation_dispatch,
     persistence::{read_session, Session, SessionWriter},
-    playback_flow::{cancel_preload, submit_play},
+    playback_flow::cancel_preload,
     protocol::{Event, PlayerAction, Request, Settings},
 };
 use orca_services::{
@@ -226,6 +226,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             startup_restore = None;
                             playback.stop_requested = true;
                             playback.requested.clear();
+                            playback.pending_session = None;
                         }
                     }
                     Request::Seek { path, position_ms } if audio => {
@@ -688,6 +689,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     playback.stopping_removed = playback.path.clone();
                     playback.path.clear();
                     playback.requested.clear();
+                    playback.pending_session = None;
                     playback.preloaded.clear();
                     playback.planned_navigation = None;
                     revision.fetch_add(1, Ordering::Relaxed);
@@ -756,7 +758,9 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                 }
                 if started_track && snapshot.path == playback.requested {
                     playback.requested.clear();
+                    playback.pending_session = None;
                 }
+                playback.observed_position = snapshot.position_ms;
                 if snapshot.transitioned != playback.transitioned {
                     playback.transitioned = snapshot.transitioned;
                     if snapshot.path == playback.preloaded {
@@ -809,15 +813,9 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         |path| std::path::Path::new(path).is_file(),
                     ) {
                         let was_manual = planned.manual.contains(&next);
-                        if let Err(error) = submit_play(
-                            &mut playback.navigation,
-                            &mut playback.requested,
-                            planned,
-                            next,
-                            |target| {
-                                backend.playback_command(PlaybackCommand::Advance(target.into()))
-                            },
-                        ) {
+                        if let Err(error) = playback.submit_play(planned, next, |target| {
+                            backend.playback_command(PlaybackCommand::Advance(target.into()))
+                        }) {
                             let _ = events.send(Event::Error(error));
                         } else if let Some(id) =
                             backend.id_for_path(&playback.requested).ok().flatten()
@@ -887,17 +885,14 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                 }
                 if saved.elapsed() >= Duration::from_secs(2) {
                     if audio {
-                        // An unavailable track or output may leave the startup snapshot empty.
-                        let (path, position) = startup_restore.as_ref().map_or(
-                            (playback.path.as_str(), snapshot.position_ms),
-                            |(path, position)| (path.as_str(), *position),
-                        );
+                        let (path, position, navigation) =
+                            playback.session_checkpoint(&snapshot, startup_restore.as_ref());
                         match session_writer.save(
                             &directory.join("slint-session.json"),
                             path,
                             position,
                             snapshot.volume,
-                            &playback.navigation,
+                            navigation,
                         ) {
                             Ok(()) => session_save_failed = false,
                             Err(error) => {
@@ -942,22 +937,18 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
         }
     }
     if audio {
-        session.volume = volume;
         if let Ok(snapshot) = backend.snapshot() {
-            let (path, position) = if snapshot.path.is_empty() {
-                startup_restore.unwrap_or((snapshot.path, snapshot.position_ms))
-            } else {
-                (snapshot.path, snapshot.position_ms)
-            };
-            session = Session {
-                path,
+            let (path, position, navigation) =
+                playback.session_checkpoint(&snapshot, startup_restore.as_ref());
+            let session = Session {
+                path: path.into(),
                 position,
-                volume: session.volume,
-                navigation: playback.navigation,
+                volume,
+                navigation: navigation.clone(),
             };
-        }
-        if let Err(error) = write_json(&directory.join("slint-session.json"), &session) {
-            eprintln!("Could not save playback session on shutdown: {error}");
+            if let Err(error) = write_json(&directory.join("slint-session.json"), &session) {
+                eprintln!("Could not save playback session on shutdown: {error}");
+            }
         }
     }
     backend.cancel_scan();

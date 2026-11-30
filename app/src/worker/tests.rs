@@ -417,6 +417,40 @@ fn rejected_play_preserves_context_history_and_pending_target() {
     assert_eq!(requested, "b");
     assert_eq!(navigation.history.last().map(String::as_str), Some("b"));
 }
+
+#[test]
+fn session_checkpoint_pairs_the_audible_track_with_its_queue() {
+    let mut playback = state::PlaybackState {
+        path: "first".into(),
+        observed_position: 500,
+        track_generation: 3,
+        ..Default::default()
+    };
+    playback
+        .navigation
+        .context(vec!["first".into(), "old next".into()], "first");
+    let mut plan = Navigation::default();
+    plan.context(vec!["second".into(), "new next".into()], "second");
+    playback
+        .submit_play(plan, "second".into(), |_| Ok(()))
+        .unwrap();
+    let mut snapshot = Snapshot {
+        path: "first".into(),
+        position_ms: 650,
+        track_generation: 3,
+        ..Default::default()
+    };
+    let (path, position, navigation) = playback.session_checkpoint(&snapshot, None);
+    assert_eq!((path, position), ("first", 650));
+    assert_eq!(navigation.order, ["first", "old next"]);
+    snapshot.path = "second".into();
+    snapshot.position_ms = 30;
+    snapshot.track_generation = 4;
+    let (path, position, navigation) = playback.session_checkpoint(&snapshot, None);
+    assert_eq!((path, position), ("second", 30));
+    assert_eq!(navigation.order, ["second", "new next"]);
+}
+
 #[test]
 fn cancelling_gapless_discards_old_plan_only_after_audio_accepts_it() {
     let mut preloaded = "old-next".to_string();

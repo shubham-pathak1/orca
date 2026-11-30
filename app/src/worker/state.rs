@@ -1,11 +1,19 @@
 //! AppWorker-owned state; unrelated catalog changes cannot mutate playback plans.
 use crate::{navigation::Navigation, playback_flow::PlaybackErrors};
 use orca_services::types::Query;
+pub(super) struct PendingSession {
+    pub path: String,
+    pub position: u64,
+    pub navigation: Navigation,
+}
+
 #[derive(Default)]
 pub(super) struct PlaybackState {
     pub navigation: Navigation,
     pub path: String,
     pub requested: String,
+    pub pending_session: Option<PendingSession>,
+    pub observed_position: u64,
     pub preloaded: String,
     pub planned_navigation: Option<Navigation>,
     pub ended: u64,

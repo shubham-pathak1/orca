@@ -1,6 +1,7 @@
 //! Playback mutation policy lives with navigation and pending gapless plans.
-use super::state::{CatalogState, PlaybackState};
+use super::state::{CatalogState, PendingSession, PlaybackState};
 use crate::{
+    navigation::Navigation,
     playback_flow::{cancel_preload, submit_play},
     protocol::{CollectionAction, Event, PlayerAction, QueueAction},
 };
@@ -8,6 +9,68 @@ use orca_services::types::{PlaybackCommand, Query, Snapshot};
 use orca_services::Backend;
 use std::sync::mpsc::Sender;
 impl PlaybackState {
+    pub(super) fn submit_play(
+        &mut self,
+        planned: Navigation,
+        target: String,
+        play: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let previous = self.pending_session.is_none().then(|| PendingSession {
+            path: self.path.clone(),
+            position: self.observed_position,
+            navigation: self.navigation.clone(),
+        });
+        submit_play(
+            &mut self.navigation,
+            &mut self.requested,
+            planned,
+            target,
+            play,
+        )?;
+        if let Some(previous) = previous {
+            self.pending_session = Some(previous);
+        }
+        Ok(())
+    }
+
+    pub(super) fn session_checkpoint<'a>(
+        &'a self,
+        snapshot: &'a Snapshot,
+        startup_restore: Option<&'a (String, u64)>,
+    ) -> (&'a str, u64, &'a Navigation) {
+        let just_started =
+            snapshot.path == self.requested && snapshot.track_generation != self.track_generation;
+        if let Some(pending) = self.pending_session.as_ref().filter(|_| !just_started) {
+            let position = if snapshot.path == pending.path {
+                snapshot.position_ms
+            } else {
+                pending.position
+            };
+            let (path, position) = if pending.path.is_empty() {
+                startup_restore.map_or((pending.path.as_str(), position), |(path, position)| {
+                    (path.as_str(), *position)
+                })
+            } else {
+                (pending.path.as_str(), position)
+            };
+            return (path, position, &pending.navigation);
+        }
+        let (path, position) = if snapshot.path.is_empty() {
+            startup_restore.map_or(
+                (snapshot.path.as_str(), snapshot.position_ms),
+                |(path, position)| (path.as_str(), *position),
+            )
+        } else {
+            (snapshot.path.as_str(), snapshot.position_ms)
+        };
+        let navigation = if snapshot.transitioned != self.transitioned && path == self.preloaded {
+            self.planned_navigation.as_ref().unwrap_or(&self.navigation)
+        } else {
+            &self.navigation
+        };
+        (path, position, navigation)
+    }
+
     pub(super) fn publish_queue(&self, backend: &Backend, events: &Sender<Event>, current: &str) {
         let tracks = self
             .navigation
@@ -37,14 +100,23 @@ impl PlaybackState {
     ) -> Vec<String> {
         let errors = self.errors.collect(snapshot);
         if !self.requested.is_empty()
-            && snapshot.path != self.requested
+            && (snapshot.path != self.requested
+                || snapshot.track_generation == self.track_generation)
             && errors.iter().any(|error| {
                 error.starts_with("playback:play:")
                     || error.starts_with("playback:restore:")
-                    || error.starts_with("output:")
+                    || (error.starts_with("output:")
+                        && snapshot.output.sample_rate == 0
+                        && !snapshot.output.switching)
             })
         {
             self.requested.clear();
+            if let Some(previous) = self.pending_session.take() {
+                let (shuffle, repeat) = (self.navigation.shuffle, self.navigation.repeat);
+                self.navigation = previous.navigation;
+                self.navigation.shuffle = shuffle;
+                self.navigation.repeat = repeat;
+            }
             if !snapshot.path.is_empty() {
                 self.navigation
                     .reanchor(&snapshot.path, id_for_path(&snapshot.path));
@@ -105,13 +177,9 @@ impl PlaybackState {
             planned.compact_context(ids, play_query, id, &target);
         }
         let was_manual = planned.manual.iter().any(|path| path == &target);
-        submit_play(
-            &mut self.navigation,
-            &mut self.requested,
-            planned,
-            target,
-            |target| backend.playback_command(PlaybackCommand::Play((target).into())),
-        )?;
+        self.submit_play(planned, target, |target| {
+            backend.playback_command(PlaybackCommand::Play((target).into()))
+        })?;
         if let Some(id) = backend.id_for_path(&self.requested)? {
             self.navigation.mark_id(id, was_manual);
         }
@@ -154,13 +222,9 @@ impl PlaybackState {
                     };
                     let mut planned = self.navigation.clone();
                     planned.compact_context(ids, collection, id, &target);
-                    submit_play(
-                        &mut self.navigation,
-                        &mut self.requested,
-                        planned,
-                        target,
-                        |target| backend.playback_command(PlaybackCommand::Play((target).into())),
-                    )?;
+                    self.submit_play(planned, target, |target| {
+                        backend.playback_command(PlaybackCommand::Play((target).into()))
+                    })?;
                     self.navigation.mark_id(id, false);
                     self.preloaded.clear();
                     self.planned_navigation = None;
@@ -250,13 +314,9 @@ impl PlaybackState {
                     |path| std::path::Path::new(path).is_file(),
                 ) {
                     let was_manual = planned.manual.contains(&next);
-                    submit_play(
-                        &mut self.navigation,
-                        &mut self.requested,
-                        planned,
-                        next,
-                        |target| backend.playback_command(PlaybackCommand::Play((target).into())),
-                    )?;
+                    self.submit_play(planned, next, |target| {
+                        backend.playback_command(PlaybackCommand::Play((target).into()))
+                    })?;
                     if let Some(id) = backend.id_for_path(&self.requested)? {
                         self.navigation.mark_id(id, was_manual);
                     }
@@ -314,13 +374,9 @@ impl PlaybackState {
             QueueAction::Play(source) if audio => {
                 let planned = self.navigation.clone();
                 let was_manual = planned.manual.contains(&source);
-                submit_play(
-                    &mut self.navigation,
-                    &mut self.requested,
-                    planned,
-                    source,
-                    |target| backend.playback_command(PlaybackCommand::Play((target).into())),
-                )?;
+                self.submit_play(planned, source, |target| {
+                    backend.playback_command(PlaybackCommand::Play((target).into()))
+                })?;
                 if let Some(id) = backend.id_for_path(&self.requested)? {
                     self.navigation.mark_id(id, was_manual);
                 }
