@@ -15,6 +15,7 @@ pub struct Navigation {
     pub context_query: Option<Query>,
     pub order_cursor: Option<usize>,
     pub removed_ids: HashSet<i64>,
+    consumed_manual_ids: HashSet<i64>,
     pub played_ids: HashSet<i64>,
     pub order_cleared: bool,
     pub manual: Vec<String>,
@@ -42,6 +43,7 @@ impl Navigation {
         self.context_query = Some(query);
         self.order_cursor = self.order_ids.iter().position(|id| *id == current_id);
         self.removed_ids.clear();
+        self.consumed_manual_ids.clear();
         self.played_ids.clear();
         self.order_cleared = false;
         self.removed.clear();
@@ -54,13 +56,13 @@ impl Navigation {
     pub fn mark_id(&mut self, id: i64, was_manual: bool) {
         if self.is_compact() {
             if was_manual && self.order_ids.contains(&id) {
-                self.removed_ids.insert(id);
-            } else if let Some(at) = self
-                .order_cursor
-                .filter(|at| self.order_ids.get(*at) == Some(&id))
-                .or_else(|| self.order_ids.iter().position(|value| *value == id))
-            {
-                self.order_cursor = Some(at);
+                self.consumed_manual_ids.insert(id);
+            } else if !self.consumed_manual_ids.contains(&id) {
+                self.order_cursor = self
+                    .order_cursor
+                    .filter(|at| self.order_ids.get(*at) == Some(&id))
+                    .or_else(|| self.order_ids.iter().position(|value| *value == id))
+                    .or(self.order_cursor);
             }
             self.played_ids.insert(id);
         }
@@ -90,16 +92,30 @@ impl Navigation {
         current: &str,
         backwards: bool,
         automatic: bool,
+        resolve: impl FnMut(i64) -> Option<String>,
+    ) -> Option<String> {
+        self.next_available(current, backwards, automatic, resolve, |_| true)
+    }
+    pub fn next_available(
+        &mut self,
+        current: &str,
+        backwards: bool,
+        automatic: bool,
         mut resolve: impl FnMut(i64) -> Option<String>,
+        mut available: impl FnMut(&str) -> bool,
     ) -> Option<String> {
         if !self.is_compact() {
-            return self.next(current, backwards, automatic);
+            return self.next_legacy(current, backwards, automatic, available);
         }
-        if automatic && self.repeat == 2 {
-            return (!current.is_empty()).then(|| current.into());
+        if automatic && self.repeat == 2 && !current.is_empty() && available(current) {
+            return Some(current.into());
         }
         if !backwards {
-            if let Some(path) = self.manual.iter().find(|path| path.as_str() != current) {
+            if let Some(path) = self
+                .manual
+                .iter()
+                .find(|path| path.as_str() != current && available(path))
+            {
                 return Some(path.clone());
             }
         }
@@ -109,12 +125,13 @@ impl Navigation {
         if self.shuffle {
             if let Some(cursor) = self.cursor.filter(|&cursor| cursor < self.history.len()) {
                 let target = if backwards {
-                    (0..cursor)
-                        .rev()
-                        .find(|at| !self.removed.contains(&self.history[*at]))
+                    (0..cursor).rev().find(|at| {
+                        !self.removed.contains(&self.history[*at]) && available(&self.history[*at])
+                    })
                 } else {
-                    (cursor + 1..self.history.len())
-                        .find(|at| !self.removed.contains(&self.history[*at]))
+                    (cursor + 1..self.history.len()).find(|at| {
+                        !self.removed.contains(&self.history[*at]) && available(&self.history[*at])
+                    })
                 };
                 if let Some(at) = target {
                     self.cursor = Some(at);
@@ -149,17 +166,20 @@ impl Navigation {
                     if path == current
                         || self.manual.contains(&path)
                         || self.removed.contains(&path)
+                        || !available(&path)
                     {
                         continue;
                     }
                     if pass == 1 {
                         self.played_ids.clear();
+                        self.consumed_manual_ids.clear();
                     }
                     self.order_cursor = Some(at);
                     return Some(path);
                 }
             }
-            return (self.repeat == 1).then(|| current.into());
+            return (self.repeat == 1 && !current.is_empty() && available(current))
+                .then(|| current.into());
         }
         if self.order_cleared {
             return None;
@@ -173,12 +193,15 @@ impl Navigation {
                 .cursor
                 .and_then(|at| self.history.get(..at))?
                 .iter()
-                .rposition(|path| path.as_str() != current && !self.removed.contains(path))?;
+                .rposition(|path| {
+                    path.as_str() != current && !self.removed.contains(path) && available(path)
+                })?;
             self.cursor = Some(at);
             return self.history.get(at).cloned();
         }
         let cursor = cursor.unwrap_or(len);
         for step in 1..=len {
+            let wrapped = !backwards && cursor != len && cursor + step >= len;
             let at = if backwards {
                 if step > cursor && self.repeat != 1 {
                     break;
@@ -195,12 +218,17 @@ impl Navigation {
                 }
             };
             let id = self.order_ids[at];
-            if self.removed_ids.contains(&id) {
+            if self.removed_ids.contains(&id)
+                || (!backwards && !wrapped && self.consumed_manual_ids.contains(&id))
+            {
                 continue;
             }
             let Some(path) = resolve(id) else { continue };
-            if self.removed.contains(&path) || self.manual.contains(&path) {
+            if self.removed.contains(&path) || self.manual.contains(&path) || !available(&path) {
                 continue;
+            }
+            if wrapped {
+                self.consumed_manual_ids.clear();
             }
             self.order_cursor = Some(at);
             return Some(path);
@@ -214,8 +242,21 @@ impl Navigation {
         mut resolve: impl FnMut(i64) -> Option<String>,
         mut lookup: impl FnMut(&str) -> Option<i64>,
     ) -> Vec<String> {
-        if self.shuffle && self.repeat != 2 {
-            if limit == 0 || current.is_empty() {
+        if current.is_empty() || self.repeat == 2 {
+            return (!current.is_empty())
+                .then(|| current.to_owned())
+                .into_iter()
+                .chain(
+                    self.manual
+                        .iter()
+                        .filter(|path| path.as_str() != current)
+                        .cloned(),
+                )
+                .take(limit)
+                .collect();
+        }
+        if self.shuffle {
+            if limit == 0 {
                 return Vec::new();
             }
             let mut planned = self.clone();
@@ -243,13 +284,10 @@ impl Navigation {
         if !self.is_compact() {
             return self.upcoming(current).into_iter().take(limit).collect();
         }
-        if limit == 0 || current.is_empty() {
+        if limit == 0 {
             return Vec::new();
         }
         let mut result = vec![current.to_owned()];
-        if self.repeat == 2 {
-            return result;
-        }
         for path in &self.manual {
             if result.len() >= limit {
                 return result;
@@ -276,7 +314,10 @@ impl Navigation {
                 (cursor + step) % len
             };
             let id = self.order_ids[at];
-            if self.removed_ids.contains(&id) {
+            let wrapped = cursor != len && cursor + step >= len;
+            if self.removed_ids.contains(&id)
+                || (!wrapped && self.consumed_manual_ids.contains(&id))
+            {
                 continue;
             }
             if let Some(path) = resolve(id) {
@@ -356,11 +397,6 @@ impl Navigation {
         };
         queue.insert(at, source.into());
         queue.truncate(MANUAL_QUEUE_CAPACITY);
-        for path in &queue {
-            if let Some(id) = lookup(path) {
-                self.removed_ids.insert(id);
-            }
-        }
         self.manual = queue;
     }
     pub fn can_expand_search(&self, query: &Query) -> bool {
@@ -415,6 +451,7 @@ impl Navigation {
         let allowed: HashSet<_> = ids.iter().copied().collect();
         self.replace_compact_order(ids, current_id);
         self.removed_ids.retain(|id| allowed.contains(id));
+        self.consumed_manual_ids.retain(|id| allowed.contains(id));
         self.played_ids.retain(|id| allowed.contains(id));
         self.manual.retain(|path| exists(path));
         self.removed.retain(|path| exists(path));
@@ -432,6 +469,7 @@ impl Navigation {
         self.context_query = None;
         self.order_cursor = None;
         self.removed_ids.clear();
+        self.consumed_manual_ids.clear();
         self.played_ids.clear();
         self.order_cleared = false;
         self.removed.clear();
@@ -498,7 +536,7 @@ impl Navigation {
         paths
     }
     pub fn upcoming(&self, current: &str) -> Vec<String> {
-        if self.shuffle && self.repeat != 2 {
+        if self.shuffle || self.repeat == 2 || current.is_empty() {
             return self.upcoming_limited(
                 current,
                 self.order.len() + self.manual.len() + 1,
@@ -507,13 +545,6 @@ impl Navigation {
             );
         }
         let paths = self.playable(current);
-        if self.repeat == 2 {
-            return if current.is_empty() {
-                vec![]
-            } else {
-                vec![current.into()]
-            };
-        }
         let at = paths.iter().position(|p| p == current).unwrap_or(0);
         let mut next = paths[at..].to_vec();
         if self.repeat == 1 {
@@ -522,24 +553,38 @@ impl Navigation {
         next
     }
     pub fn next(&mut self, current: &str, backwards: bool, automatic: bool) -> Option<String> {
-        if automatic && self.repeat == 2 {
+        self.next_legacy(current, backwards, automatic, |_| true)
+    }
+    fn next_legacy(
+        &mut self,
+        current: &str,
+        backwards: bool,
+        automatic: bool,
+        mut available: impl FnMut(&str) -> bool,
+    ) -> Option<String> {
+        if automatic && self.repeat == 2 && !current.is_empty() && available(current) {
             return Some(current.into());
         }
         // Explicit queue entries take precedence for both Next and natural endings.
         if !backwards {
-            if let Some(path) = self.manual.iter().find(|p| p.as_str() != current) {
+            if let Some(path) = self
+                .manual
+                .iter()
+                .find(|p| p.as_str() != current && available(p))
+            {
                 return Some(path.clone());
             }
         }
         if self.shuffle {
             if let Some(cursor) = self.cursor.filter(|&cursor| cursor < self.history.len()) {
                 let target = if backwards {
-                    (0..cursor)
-                        .rev()
-                        .find(|at| !self.removed.contains(&self.history[*at]))
+                    (0..cursor).rev().find(|at| {
+                        !self.removed.contains(&self.history[*at]) && available(&self.history[*at])
+                    })
                 } else {
-                    (cursor + 1..self.history.len())
-                        .find(|at| !self.removed.contains(&self.history[*at]))
+                    (cursor + 1..self.history.len()).find(|at| {
+                        !self.removed.contains(&self.history[*at]) && available(&self.history[*at])
+                    })
                 };
                 if let Some(at) = target {
                     self.cursor = Some(at);
@@ -554,7 +599,7 @@ impl Navigation {
         if self.shuffle {
             let mut pool: Vec<_> = paths
                 .iter()
-                .filter(|p| !self.played.contains(*p))
+                .filter(|p| !self.played.contains(*p) && available(p))
                 .cloned()
                 .collect();
             if pool.is_empty() && self.repeat != 0 {
@@ -562,13 +607,15 @@ impl Navigation {
                 self.played.insert(current.into());
                 pool = paths
                     .iter()
-                    .filter(|p| p.as_str() != current)
+                    .filter(|p| p.as_str() != current && available(p))
                     .cloned()
                     .collect();
             }
             if pool.is_empty() {
-                return (self.repeat == 1 && paths.iter().any(|p| p == current))
-                    .then(|| current.to_string());
+                return (self.repeat == 1
+                    && paths.iter().any(|p| p == current)
+                    && available(current))
+                .then(|| current.to_string());
             }
             self.seed = self.seed.wrapping_add(0x9e3779b97f4a7c15);
             let mut value = self.seed;
@@ -578,15 +625,26 @@ impl Navigation {
         }
         let at = paths.iter().position(|p| p == current)?;
         if backwards {
-            at.checked_sub(1)
-                .or_else(|| (self.repeat == 1).then(|| paths.len() - 1))
-                .map(|i| paths[i].clone())
-        } else if at + 1 < paths.len() {
-            Some(paths[at + 1].clone())
-        } else if self.repeat == 1 {
-            paths.first().cloned()
+            paths[..at]
+                .iter()
+                .rev()
+                .chain(paths[at..].iter().rev().take(if self.repeat == 1 {
+                    paths.len() - at
+                } else {
+                    0
+                }))
+                .find(|path| available(path))
+                .cloned()
         } else {
-            None
+            paths[at + 1..]
+                .iter()
+                .chain(
+                    paths[..=at]
+                        .iter()
+                        .take(if self.repeat == 1 { at + 1 } else { 0 }),
+                )
+                .find(|path| available(path))
+                .cloned()
         }
     }
     /// Predict neighbors without consuming shuffle state or playback history.
@@ -654,6 +712,63 @@ impl Navigation {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn manual_queue_is_visible_without_a_current_track_and_during_repeat_one() {
+        let mut navigation = Navigation {
+            shuffle: true,
+            ..Default::default()
+        };
+        navigation.manual.push("manual".into());
+        assert_eq!(
+            navigation.upcoming_limited("", 21, |_| None, |_| None),
+            ["manual"]
+        );
+        navigation.compact_context(vec![1], Query::default(), 1, "first");
+        navigation.repeat = 2;
+        assert_eq!(
+            navigation.upcoming_limited("first", 21, |_| None, |_| None),
+            ["first", "manual"]
+        );
+    }
+
+    #[test]
+    fn repeat_all_keeps_collection_tracks_after_a_queue_move() {
+        let resolve = |id| Some(format!("song-{id}"));
+        let lookup = |path: &str| path.strip_prefix("song-")?.parse().ok();
+        let mut navigation = Navigation::default();
+        navigation.compact_context(vec![1, 2, 3, 4], Query::default(), 1, "song-1");
+        navigation.repeat = 1;
+        navigation.reorder_compact("song-1", "song-4", "song-2", resolve, lookup);
+        let mut current = "song-1".to_owned();
+        for expected in [
+            "song-4", "song-2", "song-3", "song-1", "song-2", "song-3", "song-4",
+        ] {
+            let next = navigation
+                .next_compact(&current, false, true, resolve)
+                .unwrap();
+            assert_eq!(next, expected);
+            let manual = navigation.manual.contains(&next);
+            navigation.record(&next);
+            navigation.mark_id(lookup(&next).unwrap(), manual);
+            navigation.mark_id(lookup(&next).unwrap(), false);
+            current = next;
+        }
+    }
+
+    #[test]
+    fn next_skips_missing_manual_and_collection_tracks() {
+        let resolve = |id| Some(format!("song-{id}"));
+        let available = |path: &str| !matches!(path, "song-2" | "missing");
+        let mut navigation = Navigation::default();
+        navigation.compact_context(vec![1, 2, 3], Query::default(), 1, "song-1");
+        navigation.manual.push("missing".into());
+        assert_eq!(
+            navigation
+                .next_available("song-1", false, false, resolve, available)
+                .as_deref(),
+            Some("song-3")
+        );
+    }
     #[test]
     fn compact_navigation_handles_external_queue_history_and_removed_anchors() {
         let mut navigation = Navigation::default();

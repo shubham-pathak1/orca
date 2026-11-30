@@ -650,9 +650,13 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                 }
                 if !playback.preloaded.is_empty() {
                     let mut planned = playback.navigation.clone();
-                    let next = planned.next_compact(&playback.path, false, true, |id| {
-                        backend.path_for_id(id).ok().flatten()
-                    });
+                    let next = planned.next_available(
+                        &playback.path,
+                        false,
+                        true,
+                        |id| backend.path_for_id(id).ok().flatten(),
+                        |path| std::path::Path::new(path).is_file(),
+                    );
                     if next.as_deref() == Some(&playback.preloaded)
                         && backend
                             .id_for_path(&playback.preloaded)
@@ -797,9 +801,13 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     && !playback.stop_requested
                 {
                     let mut planned = playback.navigation.clone();
-                    if let Some(next) = planned.next_compact(&playback.path, false, true, |id| {
-                        backend.path_for_id(id).ok().flatten()
-                    }) {
+                    if let Some(next) = planned.next_available(
+                        &playback.path,
+                        false,
+                        true,
+                        |id| backend.path_for_id(id).ok().flatten(),
+                        |path| std::path::Path::new(path).is_file(),
+                    ) {
                         let was_manual = planned.manual.contains(&next);
                         if let Err(error) = submit_play(
                             &mut playback.navigation,
@@ -826,9 +834,13 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     && playback.preloaded.is_empty()
                 {
                     let mut planned = playback.navigation.clone();
-                    if let Some(next) = planned.next_compact(&playback.path, false, true, |id| {
-                        backend.path_for_id(id).ok().flatten()
-                    }) {
+                    if let Some(next) = planned.next_available(
+                        &playback.path,
+                        false,
+                        true,
+                        |id| backend.path_for_id(id).ok().flatten(),
+                        |path| std::path::Path::new(path).is_file(),
+                    ) {
                         if backend
                             .playback_command(PlaybackCommand::QueueNext((&next).into()))
                             .is_ok()

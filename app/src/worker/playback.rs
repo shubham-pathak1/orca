@@ -242,11 +242,13 @@ impl PlaybackState {
                     &self.requested
                 };
                 let mut planned = self.navigation.clone();
-                if let Some(next) =
-                    planned.next_compact(current, action == PlayerAction::Previous, false, |id| {
-                        backend.path_for_id(id).ok().flatten()
-                    })
-                {
+                if let Some(next) = planned.next_available(
+                    current,
+                    action == PlayerAction::Previous,
+                    false,
+                    |id| backend.path_for_id(id).ok().flatten(),
+                    |path| std::path::Path::new(path).is_file(),
+                ) {
                     let was_manual = planned.manual.contains(&next);
                     submit_play(
                         &mut self.navigation,

@@ -1500,7 +1500,8 @@ export component QueuePanel inherits Rectangle {
     private property<Song> dragged-song;
     private property<bool> drag-moved;
     private property<float> row-height: PreferencesState.browse-artwork ? 67.2 : 56;
-    private property<int> drag-target: clamp(floor((root.drag-pointer-y - 80 - queue-list.content-y/1px)/root.row-height),PlayerState.queue.length>1 && PlayerState.queue[0].path==PlayerState.now.path ? 1 : 0,max(0,PlayerState.queue.length - 1));
+    private property<bool> has-now-playing: PlayerState.queue.length>0 && PlayerState.now.path!="" && PlayerState.queue[0].path==PlayerState.now.path;
+    private property<int> drag-target: clamp(floor((root.drag-pointer-y - 80 - queue-list.content-y/1px)/root.row-height),PlayerState.queue.length>1 && root.has-now-playing ? 1 : 0,max(0,PlayerState.queue.length - 1));
     function cancel-drag() {
         root.dragged-path="";
         root.drag-index=-1;
@@ -1526,7 +1527,7 @@ export component QueuePanel inherits Rectangle {
     Text {
         x: 20px;
         y: 44px;
-        text: PlayerState.shuffle ? "Shuffle is on" : max(0,PlayerState.queue.length - 1)+" up next";
+        text: PlayerState.shuffle ? "Shuffle is on" : max(0,PlayerState.queue.length - (root.has-now-playing ? 1 : 0))+" up next";
         color: root.ink.with-alpha(0.78);
         font-size: 14px*PreferencesState.scale;
         font-weight: 600;
