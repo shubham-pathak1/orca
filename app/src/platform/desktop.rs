@@ -486,6 +486,11 @@ impl Desktop {
                     playing = Some(snapshot.playing);
                 }
                 Event::Now(track) => media.0 = track,
+                Event::Operation(request, _) | Event::OperationFailed(request, _)
+                    if request.removes_source() =>
+                {
+                    let _ = self.worker.tx.send(Request::SourceChanged);
+                }
                 Event::Error(error) => eprintln!("Orca: {error}"),
                 _ => {}
             }
