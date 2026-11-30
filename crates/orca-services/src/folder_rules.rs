@@ -17,7 +17,7 @@ pub(crate) struct FolderPolicy {
     rules: Vec<(String, bool)>,
 }
 
-fn key(path: &Path) -> String {
+pub(crate) fn key(path: &Path) -> String {
     let value = path.to_string_lossy().replace('\\', "/");
     let value = value.trim_end_matches('/');
     let value = if value.is_empty() { "/" } else { value };

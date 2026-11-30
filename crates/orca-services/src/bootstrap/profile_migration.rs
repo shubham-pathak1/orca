@@ -10,7 +10,7 @@ use std::{
 const LEGACY_NAME: &str = "OrcaSlintTauri";
 const PROFILE_NAME: &str = "Orca";
 const MIGRATION_KEY: &str = "native_profile_directory_v1";
-const PATH_MIGRATION_KEY: &str = "native_profile_paths_v2";
+const PATH_MIGRATION_KEY: &str = "native_profile_paths_v3";
 
 pub fn migrate_profile_directory(base: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(base).map_err(|error| error.to_string())?;
@@ -115,6 +115,54 @@ fn rebase_json(value: &mut Value, roots: &[(PathBuf, PathBuf)]) -> bool {
     }
 }
 
+fn rebase_folder_key(value: &str, roots: &[(PathBuf, PathBuf)], rule: bool) -> Option<String> {
+    let format = |path: &Path| {
+        if rule {
+            crate::folder_rules::key(path)
+        } else if cfg!(windows) {
+            path.to_string_lossy().replace('\\', "/")
+        } else {
+            path.to_string_lossy().into_owned()
+        }
+    };
+    roots.iter().find_map(|(old, current)| {
+        let prefix = format(old);
+        let suffix = value.strip_prefix(&prefix)?;
+        if suffix.is_empty() || suffix.starts_with('/') {
+            Some(format!("{0}{suffix}", format(current)))
+        } else {
+            None
+        }
+    })
+}
+
+fn rebase_folder_overrides(overrides: &mut Value, roots: &[(PathBuf, PathBuf)]) -> bool {
+    let Some(entries) = overrides.as_object_mut() else {
+        return false;
+    };
+    let moved: Vec<_> = entries
+        .keys()
+        .filter_map(|key| {
+            let identity = serde_json::from_str::<[String; 3]>(key).ok()?;
+            if identity[0] != "folders" {
+                return None;
+            }
+            let path = rebase_folder_key(&identity[1], roots, false)?;
+            Some((
+                key.clone(),
+                serde_json::json!(["folders", path, identity[2]]).to_string(),
+            ))
+        })
+        .collect();
+    let changed = !moved.is_empty();
+    for (old, current) in moved {
+        if let Some(entry) = entries.remove(&old) {
+            entries.entry(current).or_insert(entry);
+        }
+    }
+    changed
+}
+
 fn rebase_profile_file(path: &Path, roots: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -204,9 +252,32 @@ fn rebase_profile_paths(base: &Path, old: &Path, current: &Path) -> Result<(), S
     ] {
         if let Some(raw) = db::get_setting(&tx, key) {
             let mut value: Value = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
-            if rebase_json(&mut value, &roots) {
+            let changed = rebase_json(&mut value, &roots);
+            let folder_keys_changed =
+                key == "collection_overrides" && rebase_folder_overrides(&mut value, &roots);
+            if changed || folder_keys_changed {
                 db::set_setting(&tx, key, &value.to_string())?;
             }
+        }
+    }
+    let rules = tx
+        .prepare("SELECT path,included FROM folder_rules")
+        .map_err(|e| e.to_string())?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    for (rule, included) in rules {
+        if let Some(path) = rebase_folder_key(&rule, &roots, true) {
+            tx.execute(
+                "INSERT OR IGNORE INTO folder_rules(path,included) VALUES(?1,?2)",
+                params![path, included],
+            )
+            .map_err(|e| e.to_string())?;
+            tx.execute("DELETE FROM folder_rules WHERE path=?1", [&rule])
+                .map_err(|e| e.to_string())?;
         }
     }
     for name in [

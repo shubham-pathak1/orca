@@ -151,6 +151,38 @@ fn existing_profile_move_repairs_music_roots_and_path_keyed_lyrics() {
 }
 
 #[test]
+fn profile_migration_keeps_folder_rules_and_custom_artwork() {
+    let f = Fixture::new();
+    let old = f.0.join("OrcaSlintTauri");
+    let music = old.join("music");
+    let excluded = music.join("rejected");
+    fs::create_dir_all(&excluded).unwrap();
+    let mut b = new_backend(old.to_str().unwrap(), false).unwrap();
+    b.add_folder_with_rules(
+        music.to_str().unwrap(),
+        &[(excluded.to_str().unwrap().into(), "exclude".into())],
+    )
+    .unwrap();
+    let original = b.folder_groups("", "").unwrap().remove(0);
+    let cover = f.0.join("cover.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([80, 90, 100, 255]))
+        .save(&cover)
+        .unwrap();
+    b.operation(&serde_json::json!({"action":"collection-edit","kind":"folders","key":original.key,"cover":cover}).to_string()).unwrap();
+    drop(b);
+    let current = migrate_profile_directory(&f.0).unwrap();
+    let b = new_backend(current.to_str().unwrap(), false).unwrap();
+    let children = b
+        .folder_children(current.join("music").to_str().unwrap(), None)
+        .unwrap();
+    assert_eq!(children[0].explicit, "exclude");
+    assert!(!children[0].included);
+    let group = b.folder_groups("", "").unwrap().remove(0);
+    assert!(Path::new(&group.artwork).is_file());
+    assert!(Path::new(&group.artwork).starts_with(current));
+}
+
+#[test]
 fn occupied_new_folder_is_archived_before_moving_the_older_profile() {
     let fixture = Fixture::new();
     let (legacy, _) = legacy_profile(&fixture);
