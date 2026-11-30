@@ -77,6 +77,9 @@ impl StreamControl {
         self.ended.store(false, Ordering::Release);
         Ok(())
     }
+    pub(crate) fn clear_queued(&self) {
+        self.source.lock().unwrap().next = None;
+    }
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::Acquire)
     }

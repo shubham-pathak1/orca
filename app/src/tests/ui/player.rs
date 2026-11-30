@@ -605,6 +605,7 @@ pub(super) fn verify(case: &mut UiCase) {
     });
     assert!(volume_changes.get() >= 3);
     ui.player().set_output_unprocessed(true);
+    ui.player().set_output_active_unprocessed(true);
     let before = volume_changes.get();
     click(window, 1244.0, 764.0);
     assert_eq!(
@@ -613,6 +614,7 @@ pub(super) fn verify(case: &mut UiCase) {
         "unprocessed output must not apply software volume"
     );
     ui.player().set_output_unprocessed(false);
+    ui.player().set_output_active_unprocessed(false);
     ui.player().set_now(Song {
         title: "Stale song".into(),
         artist: "Stale artist".into(),
@@ -795,7 +797,11 @@ pub(super) fn verify_controller(ui: &OrcaWindow) {
     assert!(matches!(rx.try_recv().unwrap(),Request::Volume(value) if value==1.0));
     ui.player().set_output_unprocessed(true);
     ui.player().invoke_volume_changed(0.5);
+    assert!(matches!(rx.try_recv().unwrap(), Request::Volume(value) if value==0.5));
+    ui.player().set_output_active_unprocessed(true);
+    ui.player().invoke_volume_changed(0.25);
     assert!(rx.try_recv().is_err());
+    ui.player().set_output_active_unprocessed(false);
     ui.player().set_output_unprocessed(false);
 }
 

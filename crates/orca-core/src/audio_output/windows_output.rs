@@ -21,6 +21,7 @@ use windows_sys::Win32::{
 };
 
 static DRIVER_UNRESPONSIVE: AtomicBool = AtomicBool::new(false);
+static INTEGER_PROBE_RUNNING: AtomicBool = AtomicBool::new(false);
 
 // Driver calls cannot be safely interrupted. Bound the engine's wait and stop
 // further native opens if a worker is stuck, rather than leaking one per retry.
@@ -143,6 +144,39 @@ impl OutputHandle {
 }
 
 impl OutputHandle<i32> {
+    /// Ask the driver about the upcoming format without initializing a second
+    /// stream or waiting on the thread that is feeding the current track.
+    pub(crate) fn probe_integer_format(
+        config: &OutputConfig,
+        format: IntegerFormat,
+    ) -> Option<mpsc::Receiver<String>> {
+        if DRIVER_UNRESPONSIVE.load(Ordering::Acquire)
+            || INTEGER_PROBE_RUNNING.swap(true, Ordering::AcqRel)
+        {
+            return None;
+        }
+        let device_id = config.device_id.clone();
+        let (send, receive) = mpsc::channel();
+        let result = thread::Builder::new()
+            .name("orca-output-format-probe".into())
+            .spawn(move || {
+                let refusal = (|| {
+                    let _com = Com::new().ok()?;
+                    let client = output_device(&device_id).ok()?.get_iaudioclient().ok()?;
+                    integer_format(&client, format).err()
+                })();
+                if let Some(error) = refusal {
+                    let _ = send.send(error);
+                }
+                INTEGER_PROBE_RUNNING.store(false, Ordering::Release);
+            });
+        if result.is_err() {
+            INTEGER_PROBE_RUNNING.store(false, Ordering::Release);
+            return None;
+        }
+        Some(receive)
+    }
+
     /// Exact integer output never falls back to float, a narrower word, a
     /// different rate or a different channel count.
     pub fn open_integer(
@@ -299,6 +333,22 @@ fn exclusive_format(
     })
 }
 
+fn integer_format(client: &AudioClient, source: IntegerFormat) -> Result<WaveFormat, String> {
+    negotiate_integer(source, |format| {
+        client.is_supported_exclusive_with_quirks(format).ok()
+    })
+}
+
+fn output_device(device_id: &str) -> Result<wasapi::Device, String> {
+    let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
+    if device_id.is_empty() {
+        enumerator.get_default_device(&Direction::Render)
+    } else {
+        enumerator.get_device(device_id)
+    }
+    .map_err(|e| format!("Cannot open output device: {e}"))
+}
+
 fn negotiate_exclusive(
     preferred_rate: u32,
     device_rate: u32,
@@ -329,26 +379,18 @@ fn negotiate_exclusive(
 fn render<T: Copy + Default + Send + 'static>(
     config: &OutputConfig,
     preferred_rate: Option<u32>,
-    integer_format: Option<IntegerFormat>,
+    integer_source: Option<IntegerFormat>,
     make_source: impl FnOnce(rodio::mixer::MixerSource) -> Box<dyn Iterator<Item = T> + Send>,
     encode: Encoder<T>,
     control: &mpsc::Receiver<Control>,
     ready: &mpsc::SyncSender<Result<(Mixer, OutputStatus), String>>,
     queue: &Arc<PcmQueue<T>>,
 ) -> Result<(), String> {
-    let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
-    let device = if config.device_id.is_empty() {
-        enumerator.get_default_device(&Direction::Render)
-    } else {
-        enumerator.get_device(&config.device_id)
-    }
-    .map_err(|e| format!("Cannot open output device: {e}"))?;
+    let device = output_device(&config.device_id)?;
     let mut client = device.get_iaudioclient().map_err(|e| e.to_string())?;
     let mix_format = client.get_mixformat().map_err(|e| e.to_string())?;
-    let format = if let Some(integer) = integer_format {
-        negotiate_integer(integer, |format| {
-            client.is_supported_exclusive_with_quirks(format).ok()
-        })?
+    let format = if let Some(source) = integer_source {
+        integer_format(&client, source)?
     } else if config.exclusive {
         exclusive_format(
             &client,

@@ -721,7 +721,7 @@ export component VolumeControl inherits Rectangle {
     accessible-label: "Volume";
     accessible-value: round(PlayerState.volume*100);
     volume-focus:=FocusScope {
-        enabled: AppState.layer-enabled(root.layer) && !PlayerState.output-unprocessed;
+        enabled: AppState.layer-enabled(root.layer) && !PlayerState.output-active-unprocessed;
         key-pressed(event)=>{
             if event.text==Key.UpArrow || event.text==Key.RightArrow {
                 PlayerState.volume-changed(min(1,PlayerState.volume+0.05));
@@ -762,14 +762,14 @@ export component VolumeControl inherits Rectangle {
         height: 20px;
         source: PlayerState.volume==0 ? Icons.mute : Icons.volume;
         colorize: root.ink;
-        opacity: PlayerState.output-unprocessed ? 0.35 : 0.7;
+        opacity: PlayerState.output-active-unprocessed ? 0.35 : 0.7;
     }
-    if PreferencesState.show-tooltips && PlayerState.output-unprocessed: Tooltip {
+    if PreferencesState.show-tooltips && PlayerState.output-active-unprocessed: Tooltip {
         text: @markdown("Unprocessed output uses 100% app volume. Adjust volume on your device.");
     }
     // Includes the gap; popup hover/drag separately keeps the close timer stopped.
     area:=TouchArea {
-        enabled: !PlayerState.output-unprocessed;
+        enabled: !PlayerState.output-active-unprocessed;
         moved=>{
             if root.layer=="full" {
                 PlayerState.player-activity();
@@ -800,7 +800,7 @@ export component VolumeControl inherits Rectangle {
     }
     // Keep the touch region instantiated so its hover state can control the timer.
     popup:=Rectangle {
-        visible: root.open && !PlayerState.output-unprocessed;
+        visible: root.open && !PlayerState.output-active-unprocessed;
         x: -3px;
         y: -144px;
         width: 38px;

@@ -2,6 +2,138 @@ use super::*;
 use crate::persistence::{read_json, write_json};
 use orca_services::types::Snapshot;
 
+#[cfg(windows)]
+#[test]
+#[ignore = "reserves the default Windows endpoint and plays generated silent tracks"]
+fn library_advances_through_32_bit_output_with_shuffle_on_and_off() {
+    verify_library_output_handoff(1);
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "reserves the default Windows endpoint and plays generated silent tracks"]
+fn library_advances_to_float_wav_rejected_by_the_integer_decoder() {
+    verify_library_output_handoff(3);
+}
+
+#[cfg(windows)]
+fn verify_library_output_handoff(wide_encoding: u16) {
+    use orca_services::types::{OutputPreference, Query};
+
+    let directory = std::env::temp_dir().join(format!(
+        "orca-library-output-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let music = directory.join("music");
+    fs::create_dir_all(&music).unwrap();
+    let result = std::panic::catch_unwind(|| {
+        for (name, rate, bits, encoding) in [
+            ("01-int16.wav", 44100u32, 16u16, 1u16),
+            ("02-wide.wav", 44100, 32, wide_encoding),
+        ] {
+            let frame_bytes = bits / 8 * 2;
+            let data_len = rate * u32::from(frame_bytes) * 2;
+            let mut wav = Vec::new();
+            wav.extend_from_slice(b"RIFF");
+            wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+            wav.extend_from_slice(b"WAVEfmt \x10\0\0\0");
+            wav.extend_from_slice(&encoding.to_le_bytes());
+            wav.extend_from_slice(&2u16.to_le_bytes());
+            wav.extend_from_slice(&rate.to_le_bytes());
+            wav.extend_from_slice(&(rate * u32::from(frame_bytes)).to_le_bytes());
+            wav.extend_from_slice(&frame_bytes.to_le_bytes());
+            wav.extend_from_slice(&bits.to_le_bytes());
+            wav.extend_from_slice(b"data");
+            wav.extend_from_slice(&data_len.to_le_bytes());
+            wav.resize(data_len as usize + 44, 0);
+            fs::write(music.join(name), wav).unwrap();
+        }
+        let query = Query {
+            sort: "title".into(),
+            ..Default::default()
+        };
+        let first = {
+            let mut backend =
+                orca_services::new_backend(directory.to_str().unwrap(), false).unwrap();
+            backend.start_scan(music.to_str().unwrap()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while backend.snapshot().unwrap().scanning {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let paths = backend.context_paths_limited(&query, 2).unwrap();
+            assert_eq!(paths.len(), 2);
+            assert!(paths[0].ends_with("01-int16.wav"));
+            paths[0].clone()
+        };
+        let send = |worker: &AppWorker, request| worker.tx.send(request).unwrap();
+        let wait = |worker: &AppWorker, name: &str, file: &str| {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            loop {
+                assert!(Instant::now() < deadline, "timed out waiting for {name}");
+                match worker.rx.recv_timeout(Duration::from_millis(200)) {
+                    Ok(Event::Playback(snapshot))
+                        if snapshot.path.ends_with(file) && snapshot.playing =>
+                    {
+                        return snapshot;
+                    }
+                    Ok(Event::Error(error)) => panic!("{name}: {error}"),
+                    _ => {}
+                }
+            }
+        };
+        let worker = AppWorker::start(directory.clone(), true);
+        send(&worker, Request::SuspendWindow);
+        send(&worker, Request::Volume(0.0));
+        let mut shuffle_enabled = false;
+        for (shuffle, gapless) in [(false, false), (false, true), (true, false), (true, true)] {
+            send(
+                &worker,
+                Request::Settings(Settings {
+                    gapless,
+                    output: OutputPreference {
+                        exclusive: true,
+                        unprocessed: true,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+            );
+            if shuffle != shuffle_enabled {
+                send(
+                    &worker,
+                    Request::Command(crate::protocol::PlayerAction::Shuffle),
+                );
+                shuffle_enabled = shuffle;
+            }
+            send(&worker, Request::Play(first.clone(), false, query.clone()));
+            let ordinary = wait(&worker, "16-bit fixture starts", "01-int16.wav");
+            assert!(ordinary.output.unprocessed);
+            let wide = wait(
+                &worker,
+                &format!("32-bit successor starts, shuffle={shuffle}, gapless={gapless}"),
+                "02-wide.wav",
+            );
+            assert!(wide.output.error.is_empty());
+            if wide.output.unprocessed {
+                assert_eq!(wide_encoding, 1);
+                assert_eq!(wide.output.sample_format, "32-bit Int");
+            } else {
+                assert!(!wide.output.exclusive);
+                assert!(wide.output.notice.contains("Shared output for this track"));
+            }
+        }
+    });
+    let _ = fs::remove_dir_all(directory);
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 #[test]
 fn folder_review_defers_first_scan_and_persists_rules_before_registration() {
     let directory = std::env::temp_dir().join(format!(

@@ -31,6 +31,7 @@ pub struct OutputStatus {
 #[derive(Clone, Debug)]
 pub enum PlaybackCommand {
     Play(String),
+    Advance(String),
     QueueNext(String),
     LoadPaused {
         path: String,

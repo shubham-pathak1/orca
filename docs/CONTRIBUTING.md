@@ -77,8 +77,8 @@ cargo test --locked -p orca-core integer -- --test-threads=1
 They verify 16/24/32-bit decoding, frame-accurate seeking, queued source replacement,
 bounded i32 handoff, endpoint byte packing and rejection of precision/rate/channel
 changes. The ignored hardware test uses silent disposable files to check mode
-switching, queue transitions, pause/seek/resume and explicit refusal when the
-device cannot accept 32 valid bits. Close other players before running it.
+switching, queue transitions, pause/seek/resume, and per-track Shared fallback
+when the device cannot accept 32 valid bits. Close other players before running it.
 
 ## Branches, commits and pull requests
 

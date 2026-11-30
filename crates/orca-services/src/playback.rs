@@ -130,6 +130,10 @@ impl Backend {
                 validate_path(&path)?;
                 AudioCommand::Play(path)
             }
+            PlaybackCommand::Advance(path) => {
+                validate_path(&path)?;
+                AudioCommand::Advance(path)
+            }
             PlaybackCommand::QueueNext(path) => {
                 validate_path(&path)?;
                 AudioCommand::QueueNext(path)

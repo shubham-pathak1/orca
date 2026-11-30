@@ -1017,7 +1017,7 @@ export component SettingsView inherits Rectangle {
                 if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("Output mode WASAPI shared exclusive unprocessed bit perfect raw",LibraryState.search): SettingRow {
                     title: "Output mode";
                     description: !AppState.windows-audio ? "System output (Linux testing)" : PlayerState.output-unprocessed ? "Lossless PCM without app processing" : PlayerState.output-exclusive ? "Reserves the device and follows supported track rates" : "Recommended for everyday playback";
-                    hint: !AppState.windows-audio ? "Linux testing currently uses the default audio output. Exclusive and unprocessed modes are Windows-only." : PlayerState.output-unprocessed ? "Experimental exclusive output. App volume is fixed at 100%; ReplayGain, EQ and resampling are bypassed. Unsupported source or device formats stop with an explanation." : PlayerState.output-exclusive ? "Experimental exclusive output. The device stays reserved while paused. Unsupported rates are resampled; app volume and ReplayGain still apply." : "Windows mixes Orca with other apps using the device format. App volume and ReplayGain remain available.";
+                    hint: !AppState.windows-audio ? "Linux testing currently uses the default audio output. Exclusive and unprocessed modes are Windows-only." : PlayerState.output-unprocessed ? "Experimental exclusive output bypasses app volume, ReplayGain and EQ. If Unprocessed output cannot play a track, Orca tries Shared for that track." : PlayerState.output-exclusive ? "Experimental exclusive output. The device stays reserved while paused. Unsupported rates are resampled; app volume and ReplayGain still apply." : "Windows mixes Orca with other apps using the device format. App volume and ReplayGain remain available.";
                     ComboBox {
                         enabled: AppState.focus-layer=="browse" && AppState.windows-audio;
                         model: AppState.windows-audio ? ["Shared","Exclusive","Unprocessed"] : ["System output"];
@@ -1054,6 +1054,12 @@ export component SettingsView inherits Rectangle {
                     if PlayerState.output-error!="": Text {
                         text: PlayerState.output-error;
                         color: PreferencesState.ink;
+                        font-size: 12px*PreferencesState.scale;
+                        wrap: word-wrap;
+                    }
+                    if PlayerState.output-open && PlayerState.output-notice!="" && PlayerState.output-notice!="Use your device's volume control.": Text {
+                        text: PlayerState.output-notice;
+                        color: PreferencesState.secondary-ink;
                         font-size: 12px*PreferencesState.scale;
                         wrap: word-wrap;
                     }

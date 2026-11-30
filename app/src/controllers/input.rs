@@ -297,7 +297,7 @@ pub(crate) fn install_keyboard(ui: &OrcaWindow, tx: std::sync::mpsc::Sender<Requ
             {
                 ui.player().invoke_toggle_like();
             }
-            "m" if !alt && !ui.player().get_output_unprocessed() => {
+            "m" if !alt && !ui.player().get_output_active_unprocessed() => {
                 let volume = ui.player().get_volume();
                 if volume > 0.0 {
                     last_volume.set(volume);

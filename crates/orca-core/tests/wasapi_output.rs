@@ -184,7 +184,7 @@ impl Drop for RateFixtures {
 
 #[test]
 #[ignore = "reserves Windows audio hardware; generated fixtures are silent"]
-fn unprocessed_mode_preserves_controls_queue_and_explicit_format_failure() {
+fn unprocessed_mode_preserves_controls_and_falls_back_for_unsupported_tracks() {
     let fixtures = RateFixtures::new();
     let first = fixtures.wav(44100, "integer-first.wav");
     let next = fixtures.wav(44100, "integer-next.wav");
@@ -235,26 +235,113 @@ fn unprocessed_mode_preserves_controls_queue_and_explicit_format_failure() {
         });
         let error_revision = state.lock().unwrap().error_revision;
         tx.send(AudioCommand::Play(wide.clone())).unwrap();
-        let wide_state = wait(&state, "32-bit exact format or explicit refusal", |s| {
-            (s.current_path.as_deref() == Some(&wide) && s.is_playing)
-                || s.error_revision > error_revision
+        let wide_state = wait(&state, "32-bit selection or Next starts", |s| {
+            s.current_path.as_deref() == Some(&wide) && s.is_playing
         });
-        if wide_state.is_playing {
+        assert_eq!(wide_state.error_revision, error_revision);
+        if wide_state.output.config.unprocessed {
             assert_eq!(wide_state.output.sample_format, "32-bit Int");
             assert_eq!(wide_state.output.sample_rate, 44100);
             println!("Device accepted full 32-valid-bit integer output");
         } else {
-            assert!(wide_state.output.error.contains("cannot preserve"));
-            assert_eq!(wide_state.output.sample_rate, 0);
-            assert!(wide_state.output.config.unprocessed);
-            println!(
-                "Device refused 32 valid bits explicitly: {}",
-                wide_state.output.error
-            );
+            assert_eq!(wide_state.output.config, OutputConfig::default());
+            assert!(wide_state
+                .output
+                .notice
+                .contains("Shared output for this track"));
+            assert_eq!(wide_state.volume, 0.2);
+            println!("Device refused 32 valid bits and Orca used Shared");
         }
         tx.send(AudioCommand::Play(first.clone())).unwrap();
         wait(&state, "integer recovery", |s| {
             s.current_path.as_deref() == Some(&first) && s.is_playing
+        });
+        let before_advance = state.lock().unwrap().clone();
+        tx.send(AudioCommand::QueueNext(wide.clone())).unwrap();
+        let advanced = wait(&state, "queued 32-bit track starts automatically", |s| {
+            s.current_path.as_deref() == Some(&wide) && s.is_playing
+        });
+        assert_eq!(advanced.output.revision, before_advance.output.revision);
+        assert_eq!(advanced.error_revision, before_advance.error_revision);
+        if wide_state.output.config.unprocessed {
+            assert_eq!(advanced.output.sample_format, "32-bit Int");
+        } else {
+            assert_eq!(advanced.output.config, OutputConfig::default());
+            assert!(advanced
+                .output
+                .notice
+                .contains("Shared output for this track"));
+            assert_eq!(advanced.volume, 0.2);
+        }
+        tx.send(AudioCommand::QueueNext(first.clone())).unwrap();
+        let restored = wait(
+            &state,
+            "next compatible track restores unprocessed output",
+            |s| s.current_path.as_deref() == Some(&first) && s.is_playing,
+        );
+        assert!(restored.output.config.unprocessed);
+        assert_eq!(restored.volume, 1.0);
+        assert_eq!(restored.output.revision, before_advance.output.revision);
+        wait(&state, "natural end without a queued source", |s| {
+            s.ended != restored.ended && !s.is_playing
+        });
+        tx.send(AudioCommand::Advance(wide.clone())).unwrap();
+        let advanced_without_gapless = wait(&state, "32-bit advance without gapless", |s| {
+            s.current_path.as_deref() == Some(&wide) && s.is_playing
+        });
+        assert_eq!(
+            advanced_without_gapless.output.config,
+            advanced.output.config
+        );
+        assert_eq!(
+            advanced_without_gapless.error_revision,
+            before_advance.error_revision
+        );
+        tx.send(AudioCommand::Play(first.clone())).unwrap();
+        wait(
+            &state,
+            "unprocessed output after selecting another track",
+            |s| s.current_path.as_deref() == Some(&first) && s.is_playing,
+        );
+        tx.send(AudioCommand::LoadPaused(
+            wide.clone(),
+            Duration::from_millis(300),
+        ))
+        .unwrap();
+        let paused_wide = wait(
+            &state,
+            "32-bit session restores at its saved position",
+            |s| s.current_path.as_deref() == Some(&wide) && !s.is_playing && s.position_ms == 300,
+        );
+        assert_eq!(paused_wide.output.config, wide_state.output.config);
+        assert_eq!(paused_wide.error_revision, error_revision);
+        tx.send(AudioCommand::Resume).unwrap();
+        wait(
+            &state,
+            "32-bit playback resumes from the saved position",
+            |s| s.current_path.as_deref() == Some(&wide) && s.is_playing && s.position_ms > 350,
+        );
+        tx.send(AudioCommand::SetOutput(OutputConfig {
+            device_id: String::new(),
+            exclusive: true,
+            unprocessed: true,
+        }))
+        .unwrap();
+        let switched_wide = wait(
+            &state,
+            "switching to Unprocessed keeps 32-bit playback moving",
+            |s| {
+                s.current_path.as_deref() == Some(&wide)
+                    && s.is_playing
+                    && s.output.revision != paused_wide.output.revision
+                    && s.position_ms > 350
+            },
+        );
+        assert_eq!(switched_wide.output.config, wide_state.output.config);
+        assert_eq!(switched_wide.error_revision, error_revision);
+        tx.send(AudioCommand::Play(first.clone())).unwrap();
+        wait(&state, "compatible track returns to integer output", |s| {
+            s.current_path.as_deref() == Some(&first) && s.is_playing && s.output.config.unprocessed
         });
         tx.send(AudioCommand::QueueNext(high.clone())).unwrap();
         tx.send(AudioCommand::ClearQueued).unwrap();

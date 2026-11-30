@@ -119,7 +119,8 @@ Normal playback uses processed floating-point audio. Windows output supports
 shared and exclusive routing; exclusive mode alone does not imply unprocessed
 output. The unprocessed integer path accepts supported integer WAV, AIFF and
 FLAC, requires a compatible device format and bypasses volume, EQ and resampling.
-Unsupported unprocessed combinations fail explicitly.
+When a source or endpoint cannot play in Unprocessed mode, Orca tries Shared
+for that track and retains the requested mode for the next track.
 
 Decoding feeds bounded PCM queues outside the endpoint callback. Source changes
 invalidate queued PCM. Paused producers park; output initialization and worker

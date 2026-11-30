@@ -90,7 +90,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>, player: Rc<PlayerMod
             }
             let value = value.clamp(0.0, 1.0);
             if let Some(ui) = weak.upgrade() {
-                if ui.player().get_output_unprocessed() {
+                if ui.player().get_output_active_unprocessed() {
                     return;
                 }
                 ui.player().set_volume(value.clamp(0.0, 1.0));

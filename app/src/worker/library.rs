@@ -815,7 +815,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             planned,
                             next,
                             |target| {
-                                backend.playback_command(PlaybackCommand::Play((target).into()))
+                                backend.playback_command(PlaybackCommand::Advance(target.into()))
                             },
                         ) {
                             let _ = events.send(Event::Error(error));

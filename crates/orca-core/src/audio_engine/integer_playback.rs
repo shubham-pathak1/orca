@@ -1,6 +1,6 @@
 //! Unprocessed playback owns a separate integer source and endpoint. The
 //! processed Rodio mixer is stopped before entering this loop.
-use super::{report_playback_error, AudioCommand, PlaybackState};
+use super::{AudioCommand, PlaybackState};
 use crate::{
     audio_output::{IntegerOutput, OutputConfig, OutputStatus},
     integer_audio::{
@@ -24,11 +24,34 @@ struct Player {
     events: Option<mpsc::Receiver<TrackStart>>,
     format: Option<IntegerFormat>,
     path: Option<String>,
-    next: Option<String>,
+    next: Option<QueuedTrack>,
     position_ms: u64,
     started: Option<Instant>,
     playing: bool,
 }
+
+struct QueuedTrack {
+    path: String,
+    probe: Option<(IntegerFormat, mpsc::Receiver<String>)>,
+}
+
+pub(super) enum Exit {
+    Shutdown,
+    SetOutput(OutputConfig),
+    RetryShared {
+        config: OutputConfig,
+        track: SharedTrack,
+        pending: Option<AudioCommand>,
+    },
+}
+
+pub(super) struct SharedTrack {
+    pub path: String,
+    pub position_ms: u64,
+    pub playing: bool,
+    pub error: String,
+}
+
 impl Player {
     fn position(&self) -> u64 {
         self.position_ms.saturating_add(
@@ -43,29 +66,55 @@ impl Player {
         position_ms: u64,
         playing: bool,
         state: &Arc<Mutex<PlaybackState>>,
-    ) -> Result<(), String> {
-        let mut decoder = IntegerDecoder::open(Path::new(&path))?;
+    ) -> Result<(), SharedTrack> {
+        let mut decoder = IntegerDecoder::open(Path::new(&path)).map_err(|error| SharedTrack {
+            path: path.clone(),
+            position_ms,
+            playing,
+            error,
+        })?;
+        let format = decoder.format;
         let duration_ms = decoder.duration_ms();
         let position_ms = if duration_ms > 0 {
             position_ms.min(duration_ms)
         } else {
             position_ms
         };
+        let retry = |error| SharedTrack {
+            path: path.clone(),
+            position_ms,
+            playing,
+            error,
+        };
+        if let Some(error) = self
+            .next
+            .as_mut()
+            .filter(|next| next.path == path)
+            .and_then(|next| next.probe.take())
+            .filter(|(probed, _)| *probed == format)
+            .and_then(|(_, probe)| probe.try_recv().ok())
+        {
+            return Err(retry(error));
+        }
         let frame =
             (position_ms as u128 * decoder.format.rate as u128 / 1000).min(u64::MAX as u128) as u64;
         if frame > 0 {
-            decoder.seek_frame(frame)?;
+            decoder.seek_frame(frame).map_err(retry)?;
         }
-        let format = decoder.format;
         if let Some(output) = self.output.as_ref().filter(|_| self.format == Some(format)) {
             output.discard_pending();
-            self.source.as_ref().unwrap().replace(decoder)?;
+            self.source
+                .as_ref()
+                .unwrap()
+                .replace(decoder)
+                .map_err(retry)?;
             output.set_draining(false);
         } else {
             state.lock().unwrap().output.switching = true;
             self.output = None;
             self.source = None;
             self.events = None;
+            self.format = None;
             self.playing = false;
             self.started = None;
             let (source, stream, events) = StreamControl::new(decoder);
@@ -77,11 +126,10 @@ impl Player {
                     state.is_playing = false;
                     state.output = OutputStatus {
                         config: self.config.clone(),
-                        error: error.clone(),
                         revision: state.output.revision,
                         ..Default::default()
                     };
-                    return Err(error);
+                    return Err(retry(error));
                 }
             };
             status.notice = "Use your device's volume control.".into();
@@ -105,24 +153,39 @@ impl Player {
         state.duration_ms = duration_ms;
         state.is_playing = playing;
         state.volume = 1.0;
+        state.output.source_sample_rate = format.rate;
         state.error.clear();
         state.output.error.clear();
         Ok(())
     }
-    fn queue(&mut self, path: String) -> Result<(), String> {
-        let decoder = IntegerDecoder::open(Path::new(&path))?;
-        if self.format == Some(decoder.format) {
-            self.source
+    fn queue(&mut self, path: String) {
+        let mut probe = None;
+        if let Ok(decoder) = IntegerDecoder::open(Path::new(&path)) {
+            let format = decoder.format;
+            if let Some(source) = self
+                .source
                 .as_ref()
-                .ok_or("No integer source")?
-                .queue(path.clone(), decoder)?;
+                .filter(|source| source.format == format)
+            {
+                if source.queue(path.clone(), decoder).is_ok() {
+                    self.next = Some(QueuedTrack { path, probe: None });
+                    return;
+                }
+            } else {
+                probe = IntegerOutput::probe_integer_format(&self.config, format)
+                    .map(|probe| (format, probe));
+            }
         }
-        self.next = Some(path);
-        Ok(())
+        // This source may be playable only by the Shared decoder. Keep the
+        // candidate and try it after the current track drains.
+        if let Some(source) = &self.source {
+            source.clear_queued();
+        }
+        self.next = Some(QueuedTrack { path, probe });
     }
 }
 
-/// Returns a routing command for the normal worker, or None for shutdown.
+/// Release the integer endpoint before returning control to the normal worker.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run<F: Fn(&str, u64)>(
     receiver: &mpsc::Receiver<AudioCommand>,
@@ -130,15 +193,21 @@ pub(super) fn run<F: Fn(&str, u64)>(
     callback: Option<&F>,
     config: OutputConfig,
     first: Option<AudioCommand>,
+    restore_current: bool,
     replaygain: &Arc<AtomicBool>,
     eq_enabled: &mut bool,
     eq_gains: &mut [f32; 5],
     processed_volume: &mut f32,
-) -> Option<AudioCommand> {
+) -> Exit {
     let previous = state.lock().unwrap().clone();
     {
         let mut state = state.lock().unwrap();
-        state.output = OutputStatus { config: config.clone(), revision: state.output.revision.wrapping_add(1),
+        let revision = if restore_current {
+            state.output.revision.wrapping_add(1)
+        } else {
+            state.output.revision
+        };
+        state.output = OutputStatus { config: config.clone(), revision,
             notice: "Unprocessed output requires a lossless integer WAV, AIFF or FLAC source and a matching exclusive device format.".into(), ..Default::default() };
         state.volume = 1.0;
         state.is_playing = false;
@@ -155,40 +224,45 @@ pub(super) fn run<F: Fn(&str, u64)>(
         started: None,
         playing: false,
     };
-    if let Some(path) = previous.current_path {
-        if let Err(error) = player.start(path, previous.position_ms, previous.is_playing, state) {
-            state.lock().unwrap().output.error = error.clone();
-            report_playback_error(state, "output", &error, true);
+    if let Some(path) = previous.current_path.filter(|_| restore_current) {
+        if let Err(track) = player.start(path, previous.position_ms, previous.is_playing, state) {
+            return Exit::RetryShared {
+                config: player.config,
+                track,
+                pending: first,
+            };
         }
     }
     let mut pending = first;
     loop {
-        let command = pending.take().or_else(|| {
-            if player.playing {
-                receiver.recv_timeout(Duration::from_millis(80)).ok()
-            } else {
-                receiver.recv().ok()
-            }
-        });
+        let command = match pending.take() {
+            Some(command) => Some(command),
+            None if player.playing => match receiver.recv_timeout(Duration::from_millis(80)) {
+                Ok(command) => Some(command),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Exit::Shutdown,
+            },
+            None => match receiver.recv() {
+                Ok(command) => Some(command),
+                Err(_) => return Exit::Shutdown,
+            },
+        };
         if let Some(command) = command {
             if command.is_stale_seek(player.path.as_deref()) {
                 continue;
             }
-            let error_action = match &command {
-                AudioCommand::Play(_) | AudioCommand::PlayCrossfade(..) => "play",
-                AudioCommand::LoadPaused(..) => "restore",
-                _ => "unprocessed",
-            };
+            let advancing = matches!(&command, AudioCommand::Advance(_));
             let result = match command {
-                AudioCommand::Shutdown => return None,
+                AudioCommand::Shutdown => return Exit::Shutdown,
                 AudioCommand::SetOutput(config) if !config.unprocessed => {
-                    return Some(AudioCommand::SetOutput(config))
+                    return Exit::SetOutput(config)
                 }
                 AudioCommand::SetOutput(config) => {
                     let position = player.position();
                     let playing = player.playing;
                     player.config = config;
                     player.output = None;
+                    player.next = None;
                     {
                         let mut state = state.lock().unwrap();
                         state.output.revision = state.output.revision.wrapping_add(1);
@@ -203,8 +277,16 @@ pub(super) fn run<F: Fn(&str, u64)>(
                     pending = Some(AudioCommand::SetOutput(player.config.clone()));
                     Ok(())
                 }
-                AudioCommand::Play(path) | AudioCommand::PlayCrossfade(path, _) => {
-                    player.start(path, 0, true, state)
+                AudioCommand::Play(path)
+                | AudioCommand::PlayCrossfade(path, _)
+                | AudioCommand::Advance(path) => {
+                    let result = player.start(path, 0, true, state);
+                    if advancing && result.is_ok() {
+                        if let Some(callback) = callback {
+                            callback("track-transitioned", 0);
+                        }
+                    }
+                    result
                 }
                 AudioCommand::LoadPaused(path, position) => {
                     player.start(path, position.as_millis() as u64, false, state)
@@ -232,7 +314,7 @@ pub(super) fn run<F: Fn(&str, u64)>(
                     };
                     let playing = matches!(command, AudioCommand::Resume) || player.playing;
                     let next = if matches!(command, AudioCommand::Resume) {
-                        player.next.clone()
+                        player.next.as_ref().map(|next| next.path.clone())
                     } else {
                         None
                     };
@@ -243,14 +325,15 @@ pub(super) fn run<F: Fn(&str, u64)>(
                     };
                     if result.is_ok() {
                         if let Some(path) = next {
-                            if let Err(error) = player.queue(path) {
-                                report_playback_error(state, "queue", &error, false);
-                            }
+                            player.queue(path);
                         }
                     }
                     result
                 }
-                AudioCommand::QueueNext(path) => player.queue(path),
+                AudioCommand::QueueNext(path) => {
+                    player.queue(path);
+                    Ok(())
+                }
                 AudioCommand::Stop => {
                     player.output = None;
                     player.source = None;
@@ -294,9 +377,12 @@ pub(super) fn run<F: Fn(&str, u64)>(
                 }
                 _ => Ok(()),
             };
-            if let Err(error) = result {
-                state.lock().unwrap().output.error = error.clone();
-                report_playback_error(state, error_action, &error, !player.playing);
+            if let Err(track) = result {
+                return Exit::RetryShared {
+                    config: player.config,
+                    track,
+                    pending: None,
+                };
             }
         }
         if let Some(events) = &player.events {
@@ -324,22 +410,29 @@ pub(super) fn run<F: Fn(&str, u64)>(
             }
         }
         if let Some(error) = player
-            .source
+            .output
             .as_ref()
-            .and_then(|source| source.take_error())
-            .or_else(|| player.output.as_ref().and_then(IntegerOutput::take_error))
+            .and_then(IntegerOutput::take_error)
+            .or_else(|| {
+                player
+                    .source
+                    .as_ref()
+                    .and_then(|source| source.take_error())
+            })
         {
-            player.playing = false;
-            player.started = None;
-            player.output = None;
-            {
-                let mut state = state.lock().unwrap();
-                state.output.error = error.clone();
-                state.output.sample_rate = 0;
-                state.output.channels = 0;
-                state.output.sample_format.clear();
+            if let Some(path) = player.path.clone() {
+                let position_ms = player.position();
+                return Exit::RetryShared {
+                    config: player.config,
+                    track: SharedTrack {
+                        path,
+                        position_ms,
+                        playing: player.playing,
+                        error,
+                    },
+                    pending: None,
+                };
             }
-            report_playback_error(state, "unprocessed", &error, true);
         }
         if player.playing {
             let ended = player.source.as_ref().is_some_and(|source| source.ended());
@@ -356,20 +449,15 @@ pub(super) fn run<F: Fn(&str, u64)>(
                     .as_ref()
                     .is_some_and(IntegerOutput::has_pending)
             {
-                if let Some(path) = player.next.take() {
-                    if let Err(error) = player.start(path, 0, true, state) {
-                        player.playing = false;
-                        report_playback_error(state, "unprocessed", &error, true);
-                    } else if let Some(callback) = callback {
-                        callback("track-transitioned", 0);
-                    }
+                player.position_ms = player.position();
+                player.started = None;
+                player.playing = false;
+                if let Some(output) = &player.output {
+                    output.set_active(false);
+                }
+                if let Some(next) = player.next.as_ref() {
+                    pending = Some(AudioCommand::Advance(next.path.clone()));
                 } else {
-                    player.position_ms = player.position();
-                    player.started = None;
-                    player.playing = false;
-                    if let Some(output) = &player.output {
-                        output.set_active(false);
-                    }
                     state.lock().unwrap().finish_track();
                     if let Some(callback) = callback {
                         callback("playback-ended", 0);
@@ -385,26 +473,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn repeated_integer_source_failures_report_each_play_attempt() {
+    fn failed_integer_source_hands_the_request_to_shared() {
         let (tx, rx) = mpsc::channel();
-        for _ in 0..2 {
-            tx.send(AudioCommand::Play(String::new())).unwrap();
-        }
+        let path = String::new();
+        tx.send(AudioCommand::LoadPaused(
+            path.clone(),
+            Duration::from_millis(300),
+        ))
+        .unwrap();
         tx.send(AudioCommand::Shutdown).unwrap();
         let state = Arc::new(Mutex::new(PlaybackState::default()));
-        run::<fn(&str, u64)>(
+        let exit = run::<fn(&str, u64)>(
             &rx,
             &state,
             None,
             OutputConfig::default(),
             None,
+            true,
             &Arc::new(AtomicBool::new(false)),
             &mut false,
             &mut [0.0; 5],
             &mut 1.0,
         );
-        let state = state.lock().unwrap();
-        assert_eq!(state.error_revision, 2);
-        assert!(state.error.starts_with("playback:play:"));
+        let Exit::RetryShared { track, .. } = exit else {
+            panic!("integer source failure did not return a Shared retry");
+        };
+        assert_eq!(track.path, path);
+        assert_eq!(track.position_ms, 300);
+        assert!(!track.playing);
+        assert_eq!(state.lock().unwrap().error_revision, 0);
+        assert!(matches!(rx.try_recv(), Ok(AudioCommand::Shutdown)));
     }
 }

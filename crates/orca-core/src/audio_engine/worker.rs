@@ -199,6 +199,10 @@ where
         let mut negotiated_rate = None;
         let mut deferred_next: Option<String> = None;
         let mut processed_next: Option<(String, u64)> = None;
+        #[cfg(windows)]
+        let mut retry_unprocessed: Option<OutputConfig> = None;
+        #[cfg(windows)]
+        let mut shared_track_start = None;
 
         loop {
             let msg = if pending_command.is_some() {
@@ -211,12 +215,15 @@ where
             };
 
             if let Some(mut cmd) = msg {
-                let queued_transition = matches!(&cmd, AudioCommand::PlayQueued(_, _));
+                let queued_transition = matches!(
+                    &cmd,
+                    AudioCommand::PlayQueued(_, _) | AudioCommand::Advance(_)
+                );
                 if let AudioCommand::PlayQueued(path, generation) = cmd {
                     if generation != source_generation {
                         continue;
                     }
-                    cmd = AudioCommand::Play(path);
+                    cmd = AudioCommand::Advance(path);
                 }
                 // Collapse only consecutive output requests. Playback/seek/shutdown
                 // retain their order and are never discarded during rapid changes.
@@ -234,7 +241,7 @@ where
                 if force_default && !requested_output.device_id.is_empty() {
                     continue;
                 }
-                let cmd = if force_default {
+                let mut cmd = if force_default {
                     AudioCommand::SetOutput(requested_output.clone())
                 } else {
                     cmd
@@ -243,38 +250,147 @@ where
                     continue;
                 }
                 #[cfg(windows)]
-                if let AudioCommand::SetOutput(config) = &cmd {
-                    if config.unprocessed {
+                {
+                    let integer_mode = match &cmd {
+                        AudioCommand::SetOutput(config) if config.unprocessed => {
+                            Some((config.clone(), true))
+                        }
+                        AudioCommand::Play(_) | AudioCommand::Advance(_)
+                            if shared_track_start.is_none() =>
+                        {
+                            retry_unprocessed.take().map(|config| (config, false))
+                        }
+                        _ => None,
+                    };
+                    if let Some((config, restore_current)) = integer_mode {
                         primary.stop();
                         secondary.stop();
                         fading_out_sink = None;
                         fade_start = None;
                         deferred_next = None;
+                        processed_next = None;
                         source_generation = source_generation.wrapping_add(1);
                         drop(output.take());
+                        let first = if restore_current {
+                            pending_command.take()
+                        } else {
+                            Some(cmd)
+                        };
                         let next = super::integer_playback::run(
                             &rx,
                             &thread_state,
                             event_callback.as_ref(),
-                            config.clone(),
-                            pending_command.take(),
+                            config,
+                            first,
+                            restore_current,
                             &replaygain,
                             &mut eq_enabled,
                             &mut eq_gains,
                             &mut global_volume,
                         );
-                        let Some(next) = next else {
-                            break;
-                        };
                         let mut state = thread_state.lock().unwrap();
                         current_path = state.current_path.clone();
                         position_base_ms = state.position_ms;
                         playing = state.is_playing;
                         state.volume = global_volume;
                         track_started_at = playing.then(Instant::now);
-                        pending_command = Some(next);
-                        continue;
+                        drop(state);
+                        match next {
+                            super::integer_playback::Exit::Shutdown => break,
+                            super::integer_playback::Exit::SetOutput(config) => {
+                                pending_command = Some(AudioCommand::SetOutput(config));
+                                continue;
+                            }
+                            super::integer_playback::Exit::RetryShared {
+                                config,
+                                track,
+                                pending,
+                            } => {
+                                log::warn!(
+                                    "Unprocessed playback failed, trying Shared output: {}",
+                                    track.error
+                                );
+                                requested_output = OutputConfig {
+                                    device_id: config.device_id.clone(),
+                                    ..OutputConfig::default()
+                                };
+                                {
+                                    let mut state = thread_state.lock().unwrap();
+                                    state.output.switching = true;
+                                    state.is_playing = false;
+                                }
+                                playing = false;
+                                track_started_at = None;
+                                match open_output(&requested_output, None) {
+                                    Ok((handle, mut status)) => {
+                                        let mut state = thread_state.lock().unwrap();
+                                        // This track still belongs to the existing shuffle plan.
+                                        status.revision = state.output.revision;
+                                        status.notice = if status.error.is_empty() {
+                                            "Shared output for this track because Unprocessed output could not play it."
+                                        } else {
+                                            log::warn!("{}", status.error);
+                                            status.error.clear();
+                                            "System default Shared output for this track because the selected device could not play it."
+                                        }.into();
+                                        mixer = handle.mixer().clone();
+                                        output_format = OutputFormat {
+                                            channels: status.channels,
+                                            rate: status.sample_rate,
+                                        };
+                                        primary = Sink::connect_new(&mixer, output_format);
+                                        secondary = Sink::connect_new(&mixer, output_format);
+                                        output = Some(handle);
+                                        negotiated_rate = None;
+                                        state.output = status;
+                                        retry_unprocessed = Some(config);
+                                        shared_track_start = Some((track.position_ms, pending));
+                                        pending_command = Some(if track.playing {
+                                            AudioCommand::PlayQueued(track.path, source_generation)
+                                        } else {
+                                            AudioCommand::LoadPaused(
+                                                track.path,
+                                                Duration::from_millis(track.position_ms),
+                                            )
+                                        });
+                                    }
+                                    Err(error) => {
+                                        let mut state = thread_state.lock().unwrap();
+                                        state.output.error = error.clone();
+                                        state.output.switching = false;
+                                        drop(state);
+                                        report_playback_error(
+                                            &thread_state,
+                                            "output",
+                                            &error,
+                                            true,
+                                        );
+                                        retry_unprocessed = Some(config);
+                                        pending_command = pending;
+                                    }
+                                }
+                                continue;
+                            }
+                        }
+                    } else if matches!(cmd, AudioCommand::SetOutput(_))
+                        && !force_default
+                        && recovery_notice.is_none()
+                        && retry_unprocessed.take().is_some()
+                    {
+                        thread_state.lock().unwrap().output.notice.clear();
                     }
+                }
+                let start_position = Duration::ZERO;
+                #[cfg(windows)]
+                let start_position =
+                    shared_track_start
+                        .take()
+                        .map_or(start_position, |(position, next)| {
+                            pending_command = next;
+                            Duration::from_millis(position)
+                        });
+                if let AudioCommand::Advance(path) = cmd {
+                    cmd = AudioCommand::Play(path);
                 }
                 let incoming_path = match &cmd {
                     AudioCommand::Play(path)
@@ -399,6 +515,9 @@ where
                     AudioCommand::PlayQueued(_, _) => {
                         unreachable!("queued starts are normalized above")
                     }
+                    AudioCommand::Advance(_) => {
+                        unreachable!("automatic starts are normalized above")
+                    }
                     AudioCommand::DefaultOutputChanged => {} // Normalized above.
                     AudioCommand::Shutdown => break,
                     AudioCommand::SetOutput(config) => {
@@ -513,7 +632,7 @@ where
                         match load_track_into_sink(
                             &primary,
                             &path,
-                            Duration::from_millis(0),
+                            start_position,
                             eq_enabled,
                             eq_gains,
                             &replaygain,
@@ -523,7 +642,7 @@ where
                                 primary.set_volume(global_volume);
                                 primary.play();
                                 playing = true;
-                                position_base_ms = 0;
+                                position_base_ms = start_position.as_millis() as u64;
                                 track_started_at = Some(Instant::now());
                                 current_path = Some(path.clone());
 
@@ -531,7 +650,7 @@ where
                                     s.current_path = Some(path);
                                     s.advance_track_generation();
                                     s.is_playing = true;
-                                    s.position_ms = 0;
+                                    s.position_ms = position_base_ms;
                                     s.duration_ms = d;
                                 }
                                 if queued_transition {
@@ -894,6 +1013,11 @@ where
                     AudioCommand::QueueNext(path) => {
                         deferred_next = None;
                         processed_next = None;
+                        #[cfg(windows)]
+                        if retry_unprocessed.is_some() {
+                            deferred_next = Some(path);
+                            continue;
+                        }
                         if requested_output.exclusive {
                             match track_sample_rate(&path) {
                                 Ok(rate) if negotiated_rate != Some(rate) => {

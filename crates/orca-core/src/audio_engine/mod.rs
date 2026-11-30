@@ -104,6 +104,7 @@ impl Default for VisualizerData {
 
 pub enum AudioCommand {
     Play(String),            // Clears the active and preloaded sinks.
+    Advance(String),         // Automatic start after a natural track end.
     PlayQueued(String, u64), // Deferred exclusive-rate transition, guarded by source generation.
     LoadPaused(String, Duration),
     PlayCrossfade(String, Duration),
