@@ -93,20 +93,28 @@ Report issues: https://github.com/shubham-pathak1/orca/issues
     Move-Item -LiteralPath $temporaryArchive -Destination $archive -Force
     $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     $checksums = @("$archiveHash  $packageName.zip")
+    $installer = Join-Path $releaseRoot "Orca_${nativeVersion}_windows_x64_setup.exe"
     if (-not $PortableOnly) {
         $icon = Get-ChildItem -LiteralPath (Join-Path $repoRoot 'target/slint/release/build') -Filter orca.ico -Recurse |
             Where-Object { $_.FullName -match 'orca-slint-[^\\]+[\\/]out[\\/]orca\.ico$' } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if (-not $icon) { throw 'The native build did not produce an installer icon.' }
-        $installer = Join-Path $releaseRoot "Orca_${nativeVersion}_windows_x64_setup.exe"
         $temporaryInstaller = Join-Path $stage 'Orca-setup.exe'
         $resourceVersion = ($nativeVersion -split '-')[0] + '.0'
         & $nsis /V3 /WX "/DVERSION=$nativeVersion" "/DVERSION_RESOURCE=$resourceVersion" "/DPACKAGE_DIR=$package" "/DOUTPUT_FILE=$temporaryInstaller" "/DICON_FILE=$($icon.FullName)" (Join-Path $PSScriptRoot 'windows-installer.nsi')
         if ($LASTEXITCODE -ne 0) { throw 'NSIS installer compilation failed.' }
         Move-Item -LiteralPath $temporaryInstaller -Destination $installer -Force
+        Write-Output "Ready: $installer"
+    }
+    if (Test-Path -LiteralPath $installer -PathType Leaf) {
         $installerHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
         $checksums += "$installerHash  $(Split-Path $installer -Leaf)"
-        Write-Output "Ready: $installer"
+    }
+    $standaloneName = "Orca_${nativeVersion}_windows_x64_portable.exe"
+    $standalone = Join-Path $releaseRoot $standaloneName
+    if (Test-Path -LiteralPath $standalone -PathType Leaf) {
+        $standaloneHash = (Get-FileHash -LiteralPath $standalone -Algorithm SHA256).Hash.ToLowerInvariant()
+        $checksums += "$standaloneHash  $standaloneName"
     }
     $checksums | Set-Content -LiteralPath (Join-Path $releaseRoot 'SHA256SUMS.txt') -Encoding ASCII
     Write-Output "Ready: $archive"
