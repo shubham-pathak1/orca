@@ -181,8 +181,8 @@ impl PlaybackState {
                     if self.navigation.manual.len() >= crate::navigation::MANUAL_QUEUE_CAPACITY {
                         break;
                     }
-                    self.navigation.removed.remove(&target);
                     if target != self.path && !self.navigation.manual.contains(&target) {
+                        self.restore_queue_entry(backend, &target)?;
                         self.navigation.manual.push(target);
                     }
                 }
@@ -295,10 +295,7 @@ impl PlaybackState {
                 {
                     return Err("Queue is full (20 songs)".into());
                 }
-                self.navigation.removed.remove(&source);
-                if let Some(id) = backend.id_for_path(&source)? {
-                    self.navigation.removed_ids.remove(&id);
-                }
+                self.restore_queue_entry(backend, &source)?;
                 self.navigation.manual.retain(|p| p != &source);
                 self.navigation.manual.push(source);
             }
@@ -332,6 +329,14 @@ impl PlaybackState {
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    fn restore_queue_entry(&mut self, backend: &Backend, path: &str) -> Result<(), String> {
+        if let Some(id) = backend.id_for_path(path)? {
+            self.navigation.removed_ids.remove(&id);
+        }
+        self.navigation.removed.remove(path);
         Ok(())
     }
 }
