@@ -782,7 +782,7 @@ fn query_order(query: &types::Query) -> String {
         return "s.id DESC".into();
     }
     match query.kind.as_str() {
-        "albums" => "COALESCE(s.track_number,999),s.title COLLATE NOCASE,s.id".into(),
+        "albums" => "COALESCE(NULLIF(s.disc_number,0),1),NULLIF(s.track_number,0) IS NULL,NULLIF(s.track_number,0),s.title COLLATE NOCASE,s.id".into(),
         "playlists" if query.key == "liked" => "(SELECT l.liked_at FROM liked_songs l WHERE l.song_id=s.id) DESC,s.id DESC".into(),
         "playlists" => "(SELECT ps.position FROM playlist_songs ps WHERE ps.playlist_id=CAST(?2 AS INTEGER) AND ps.song_id=s.id),s.id".into(),
         _ if column == "s.title" => "s.title COLLATE NOCASE,s.id".into(),

@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn album_page_and_playback_context_follow_disc_then_track() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    backend.conn.execute_batch(
+        "INSERT INTO songs(id,path,title,artist,album_artist,album,disc_number,track_number,duration) VALUES
+          (1,'a.wav','Zulu','Band','Band','Album',NULL,1,1000),
+          (2,'b.wav','Alpha','Band','Band','Album',1,2,1000),
+          (3,'c.wav','Beta','Band','Band','Album',2,1,1000),
+          (4,'d.wav','Delta','Band','Band','Album',2,0,1000),
+          (5,'e.wav','Echo','Band','Band','Album',1,1000,1000);"
+    ).unwrap();
+    let mut query = types::Query {
+        kind: "albums".into(),
+        key: "Album".into(),
+        secondary: "Band".into(),
+        ..Default::default()
+    };
+    let default_order = [1, 2, 5, 3, 4];
+    let tracks = backend.page(&query, 0, 20).unwrap().tracks;
+    assert!(tracks.iter().map(|track| track.id).eq(default_order));
+    assert_eq!(backend.context_ids(&query).unwrap(), default_order);
+    query.sort = "title-asc".into();
+    assert_eq!(backend.context_ids(&query).unwrap(), [2, 3, 4, 5, 1]);
+}
+
+#[test]
 fn song_search_folds_accented_letters() {
     let fixture = Fixture::new();
     let backend = fixture.backend();
