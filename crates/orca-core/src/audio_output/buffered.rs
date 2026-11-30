@@ -44,15 +44,12 @@ impl<T: Copy + Default> PcmQueue<T> {
     }
     pub fn set_active(&self, active: bool) {
         let mut state = self.state.lock().unwrap();
-        state.active = active && !state.draining;
+        state.active = active;
         self.changed.notify_all();
     }
     pub fn set_draining(&self, draining: bool) {
         let mut state = self.state.lock().unwrap();
         state.draining = draining;
-        if draining {
-            state.active = false;
-        }
         self.changed.notify_all();
     }
     pub fn discard(&self) {
@@ -92,7 +89,9 @@ pub(crate) fn produce<T: Copy + Default + Send + 'static>(
             loop {
                 let (epoch, length) = {
                     let mut state = queue.state.lock().unwrap();
-                    while !state.shutdown && (!state.active || state.samples.len() >= capacity) {
+                    while !state.shutdown
+                        && (!state.active || state.draining || state.samples.len() >= capacity)
+                    {
                         state = queue.changed.wait(state).unwrap();
                     }
                     if state.shutdown {
@@ -116,6 +115,26 @@ pub(crate) fn produce<T: Copy + Default + Send + 'static>(
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_late_successor_wakes_the_producer_when_draining_clears() {
+        let queue = Arc::new(PcmQueue::default());
+        queue.set_active(true);
+        queue.set_draining(true);
+        let (produced, received) = std::sync::mpsc::sync_channel(1);
+        let source = std::iter::once_with(move || {
+            produced.send(()).unwrap();
+            1i32
+        });
+        let worker = produce(source, queue.clone(), 32, 2).unwrap();
+        let parked = received.recv_timeout(Duration::from_millis(30));
+        queue.set_draining(false);
+        let resumed = received.recv_timeout(Duration::from_secs(2));
+        queue.stop();
+        worker.join().unwrap();
+        assert!(parked.is_err());
+        resumed.unwrap();
+    }
 
     #[test]
     fn integer_handoff_preserves_low_bits_and_full_scale_without_float_conversion() {

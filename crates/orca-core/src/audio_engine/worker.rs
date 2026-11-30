@@ -406,8 +406,8 @@ where
                             continue;
                         }
                     };
-                    if requested_output.exclusive
-                        && (output.is_none() || negotiated_rate != Some(rate))
+                    if output.is_none()
+                        || (requested_output.exclusive && negotiated_rate != Some(rate))
                     {
                         thread_state.lock().unwrap().output.switching = true;
                         source_generation = source_generation.wrapping_add(1);
@@ -438,12 +438,14 @@ where
                             }
                             Err(error) => {
                                 let mut state = thread_state.lock().unwrap();
-                                state.output.error = error;
+                                state.output.error = error.clone();
                                 state.output.switching = false;
                                 state.output.sample_rate = 0;
                                 state.output.channels = 0;
                                 state.output.sample_format.clear();
                                 state.is_playing = false;
+                                drop(state);
+                                report_playback_error(&thread_state, "output", &error, true);
                                 continue;
                             }
                         }
