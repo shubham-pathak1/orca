@@ -117,6 +117,40 @@ fn interrupted_profile_move_repairs_paths_on_next_startup() {
 }
 
 #[test]
+fn existing_profile_move_repairs_music_roots_and_path_keyed_lyrics() {
+    let fixture = Fixture::new();
+    let (legacy, _) = legacy_profile(&fixture);
+    let music = legacy.join("music");
+    fs::create_dir(&music).unwrap();
+    let song = music.join("track.wav");
+    fs::write(&song, b"fixture").unwrap();
+    let conn = db::init_db(legacy.clone()).unwrap();
+    conn.execute("UPDATE songs SET path=?1", [song.to_str().unwrap()])
+        .unwrap();
+    db::set_lyrics(&conn, song.to_str().unwrap(), "Saved lyrics").unwrap();
+    db::set_setting(
+        &conn,
+        "library_scan_roots",
+        &serde_json::json!([music]).to_string(),
+    )
+    .unwrap();
+    db::set_setting(&conn, "native_profile_directory_v1", "complete").unwrap();
+    drop(conn);
+    let current = fixture.0.join("Orca");
+    fs::rename(legacy, &current).unwrap();
+    assert_eq!(migrate_profile_directory(&fixture.0).unwrap(), current);
+    let backend = new_backend(current.to_str().unwrap(), false).unwrap();
+    let moved = current.join("music").join("track.wav");
+    let path = moved.to_str().unwrap();
+    assert_eq!(backend.track(path).unwrap().id, 1);
+    assert_eq!(backend.lyrics(path).unwrap(), "Saved lyrics");
+    assert_eq!(
+        backend.library_roots().unwrap(),
+        [current.join("music").to_str().unwrap()]
+    );
+}
+
+#[test]
 fn occupied_new_folder_is_archived_before_moving_the_older_profile() {
     let fixture = Fixture::new();
     let (legacy, _) = legacy_profile(&fixture);

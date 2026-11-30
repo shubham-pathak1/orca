@@ -10,6 +10,7 @@ use std::{
 const LEGACY_NAME: &str = "OrcaSlintTauri";
 const PROFILE_NAME: &str = "Orca";
 const MIGRATION_KEY: &str = "native_profile_directory_v1";
+const PATH_MIGRATION_KEY: &str = "native_profile_paths_v2";
 
 pub fn migrate_profile_directory(base: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(base).map_err(|error| error.to_string())?;
@@ -22,7 +23,8 @@ pub fn migrate_profile_directory(base: &Path) -> Result<PathBuf, String> {
     let old_has_library = old.join("orca.db").is_file();
     let current_has_library = current.join("orca.db").is_file();
     let prefer_old = old.exists()
-        && (!current_has_library || (old_has_library && !migration_complete(&current)?));
+        && (!current_has_library
+            || (old_has_library && !migration_complete(&current, MIGRATION_KEY)?));
     if prefer_old {
         if current.exists() {
             if !current.is_dir() {
@@ -67,10 +69,9 @@ pub fn migrate_profile_directory(base: &Path) -> Result<PathBuf, String> {
 
 fn moved_path(value: &str, old: &Path, current: &Path) -> Option<String> {
     let relative = Path::new(value).strip_prefix(old).ok()?;
-    if relative.as_os_str().is_empty()
-        || !relative
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
+    if !relative
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
     {
         return None;
     }
@@ -114,9 +115,8 @@ fn rebase_json(value: &mut Value, roots: &[(PathBuf, PathBuf)]) -> bool {
     }
 }
 
-fn rebase_settings_file(current: &Path, roots: &[(PathBuf, PathBuf)]) -> Result<(), String> {
-    let path = current.join("slint-settings.json");
-    let bytes = match fs::read(&path) {
+fn rebase_profile_file(path: &Path, roots: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error.to_string()),
@@ -126,7 +126,7 @@ fn rebase_settings_file(current: &Path, roots: &[(PathBuf, PathBuf)]) -> Result<
     };
     if rebase_json(&mut settings, roots) {
         let updated = serde_json::to_vec(&settings).map_err(|error| error.to_string())?;
-        atomic_file::write(&path, &updated).map_err(|error| error.to_string())?;
+        atomic_file::write(path, &updated).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -142,7 +142,7 @@ fn rebase_profile_paths(base: &Path, old: &Path, current: &Path) -> Result<(), S
             roots.push(canonical);
         }
     }
-    if migration_complete(current)? {
+    if migration_complete(current, PATH_MIGRATION_KEY)? {
         return Ok(());
     }
     super::prepare_data_dir(&current.to_string_lossy())?;
@@ -150,6 +150,22 @@ fn rebase_profile_paths(base: &Path, old: &Path, current: &Path) -> Result<(), S
     let tx = conn
         .unchecked_transaction()
         .map_err(|error| error.to_string())?;
+    tx.pragma_update(None, "defer_foreign_keys", true)
+        .map_err(|error| error.to_string())?;
+    let songs = tx
+        .prepare("SELECT id,path FROM songs")
+        .map_err(|e| e.to_string())?
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    for (id, original) in songs {
+        if let Some(updated) = rebase_value(&original, &roots) {
+            db::rebase_song_path(&tx, id, &original, &updated)?;
+        }
+    }
     for (table, column) in [
         ("songs", "artwork_url"),
         ("songs", "artwork_thumb_url"),
@@ -181,20 +197,36 @@ fn rebase_profile_paths(base: &Path, old: &Path, current: &Path) -> Result<(), S
             }
         }
     }
-    if let Some(raw) = db::get_setting(&tx, "collection_overrides") {
-        let mut overrides: Value = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
-        if rebase_json(&mut overrides, &roots) {
-            db::set_setting(&tx, "collection_overrides", &overrides.to_string())?;
+    for key in [
+        "collection_overrides",
+        "library_scan_roots",
+        "qt_scan_roots",
+    ] {
+        if let Some(raw) = db::get_setting(&tx, key) {
+            let mut value: Value = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+            if rebase_json(&mut value, &roots) {
+                db::set_setting(&tx, key, &value.to_string())?;
+            }
         }
     }
-    rebase_settings_file(current, &roots)?;
+    for name in [
+        "slint-settings.json",
+        "slint-settings.json.bak",
+        "slint-session.json",
+        "slint-session.json.bak",
+        "slint-session.json.position",
+        "slint-session.json.position.bak",
+    ] {
+        rebase_profile_file(&current.join(name), &roots)?;
+    }
     db::set_setting(&tx, MIGRATION_KEY, "complete")?;
+    db::set_setting(&tx, PATH_MIGRATION_KEY, "complete")?;
     tx.commit().map_err(|error| error.to_string())
 }
 
-fn migration_complete(current: &Path) -> Result<bool, String> {
+fn migration_complete(current: &Path, key: &str) -> Result<bool, String> {
     let conn =
         Connection::open_with_flags(current.join("orca.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|error| error.to_string())?;
-    Ok(db::get_setting(&conn, MIGRATION_KEY).as_deref() == Some("complete"))
+    Ok(db::get_setting(&conn, key).as_deref() == Some("complete"))
 }
