@@ -857,15 +857,35 @@ pub(super) fn verify_controller(ui: &OrcaWindow) {
     let timer = Rc::new(slint::Timer::default());
     controllers::browse::install(ui, worker, catalog, cache, timer.clone());
 
-    ui.shell().set_view("artists".into());
+    let pages = [
+        ("songs", "bl"),
+        ("artists", "velvet"),
+        ("albums", "remaster"),
+        ("genres", "rock"),
+        ("playlists", "favorites"),
+        ("folders", "music"),
+        ("composers", "bach"),
+        ("years", "1972"),
+        ("settings", "output"),
+    ];
+    for (page, filter) in pages {
+        ui.library().invoke_navigate_page(page.into());
+        ui.library().set_search(filter.into());
+    }
+    for (page, filter) in pages {
+        ui.library().invoke_navigate_page(page.into());
+        assert_eq!(ui.library().get_search(), filter);
+        assert_eq!(query(ui).0.search, filter);
+    }
+    ui.library().invoke_navigate_page("artists".into());
     ui.library().set_detail_key("".into());
     ui.library().set_detail_secondary("".into());
-    ui.library().set_search("".into());
     ui.library().set_catalog_loading(false);
     ui.library().set_catalog_scroll_y(420.0);
     ui.library()
         .invoke_open_group("Artist".into(), "".into(), "Artist".into());
     assert_eq!(ui.library().get_detail_key(), "Artist");
+    assert!(ui.library().get_search().is_empty());
     std::thread::sleep(Duration::from_millis(3));
     slint::platform::update_timers_and_animations();
     assert!(
@@ -873,6 +893,7 @@ pub(super) fn verify_controller(ui: &OrcaWindow) {
     );
     ui.library().invoke_go_back();
     assert!(ui.library().get_detail_key().is_empty());
+    assert_eq!(ui.library().get_search(), "velvet");
     assert_eq!(ui.library().get_catalog_scroll_target(), 420.0);
     assert!(ui.library().get_catalog_scroll_restore_pending());
     timer.stop();

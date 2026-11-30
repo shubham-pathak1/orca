@@ -339,9 +339,7 @@ pub(crate) fn install_keyboard(ui: &OrcaWindow, tx: std::sync::mpsc::Sender<Requ
                 ui.dialogs().set_playlist_picker_open(false);
                 ui.dialogs().set_menu_open(false);
                 ui.dialogs().set_collection_menu_open(false);
-                ui.shell().set_view("settings".into());
-                ui.library().set_search("".into());
-                ui.library().set_detail_key("".into());
+                ui.library().invoke_navigate_page("settings".into());
                 ui.library().invoke_browse();
                 ui.invoke_focus_shell();
             }

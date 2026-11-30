@@ -144,7 +144,7 @@ export component PlayerBar inherits Rectangle {
                                 mouse-cursor: MouseCursor.pointer;
                                 clicked=>{
                                     AppState.unfocus();
-                                    AppState.view="artists";
+                                    if AppState.view!="artists" { LibraryState.switch-page("artists"); }
                                     LibraryState.open-group(PlayerState.now.artist,"",PlayerState.now.artist);
                                 }
                             }
@@ -175,7 +175,7 @@ export component PlayerBar inherits Rectangle {
                                 mouse-cursor: MouseCursor.pointer;
                                 clicked=>{
                                     AppState.unfocus();
-                                    AppState.view="albums";
+                                    if AppState.view!="albums" { LibraryState.switch-page("albums"); }
                                     LibraryState.open-group(PlayerState.now.album,PlayerState.now.album-artist,PlayerState.now.album);
                                 }
                             }
@@ -1114,7 +1114,7 @@ export component FullPlayer inherits Rectangle {
                         clicked=>{
                             AppState.unfocus();
                             PlayerState.full-player=false;
-                            AppState.view="artists";
+                            if AppState.view!="artists" { LibraryState.switch-page("artists"); }
                             LibraryState.open-group(PlayerState.now.artist,"",PlayerState.now.artist);
                         }
                     }
@@ -1151,7 +1151,7 @@ export component FullPlayer inherits Rectangle {
                         clicked=>{
                             AppState.unfocus();
                             PlayerState.full-player=false;
-                            AppState.view="albums";
+                            if AppState.view!="albums" { LibraryState.switch-page("albums"); }
                             LibraryState.open-group(PlayerState.now.album,PlayerState.now.album-artist,PlayerState.now.album);
                         }
                     }

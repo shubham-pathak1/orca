@@ -148,6 +148,18 @@ export global LibraryState {
     in-out property <bool> catalog-scroll-restore-pending;
     in-out property <[CatalogGroup]> playlists;
     in-out property <[string]> folders;
+    callback search-for-page(string)->string;
+    callback switch-page(string);
+    switch-page(page)=>{
+        search=search-for-page(page);
+        AppState.view=page;
+    }
+    callback navigate-page(string);
+    navigate-page(page)=>{
+        switch-page(page);
+        detail-key="";
+        detail-secondary="";
+    }
     callback browse();
     callback open-collection(string, string, string);
     pure callback artist-names(string, string)->[ArtistCredit];

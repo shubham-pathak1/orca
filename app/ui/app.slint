@@ -189,9 +189,7 @@ export component OrcaWindow inherits Window {
                             accessible-label: entry.label;
                             nav:=ActionFocus {
                                 activated=>{
-                                    AppState.view=entry.page;
-                                    LibraryState.search="";
-                                    LibraryState.detail-key="";
+                                    LibraryState.navigate-page(entry.page);
                                     LibraryState.browse();
                                 }
                             }
@@ -220,9 +218,7 @@ export component OrcaWindow inherits Window {
                             TouchArea {
                                 clicked=>{
                                     AppState.unfocus();
-                                    AppState.view=entry.page;
-                                    LibraryState.search="";
-                                    LibraryState.detail-key="";
+                                    LibraryState.navigate-page(entry.page);
                                     LibraryState.browse();
                                 }
                             }

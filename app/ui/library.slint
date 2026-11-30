@@ -512,7 +512,7 @@ component RelatedAlbumCard inherits Rectangle {
     album-focus:=ActionFocus {
         enabled: root.album.key!="" && AppState.focus-layer=="browse";
         activated=>{
-            AppState.view="albums";
+            if AppState.view!="albums" { LibraryState.switch-page("albums"); }
             LibraryState.open-group(root.album.key,root.album.secondary,root.album.title);
         }
     }
@@ -563,7 +563,7 @@ component RelatedAlbumCard inherits Rectangle {
     album-pointer:=TouchArea {
         clicked=>{
             if root.album.key!="" {
-                AppState.view="albums";
+                if AppState.view!="albums" { LibraryState.switch-page("albums"); }
                 LibraryState.open-group(root.album.key,root.album.secondary,root.album.title);
             }
         }

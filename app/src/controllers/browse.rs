@@ -2,7 +2,7 @@
 use crate::{artwork, models::CatalogModels, protocol::Request, worker::AppWorker, OrcaWindow};
 use orca_services::types::Query;
 use slint::{ComponentHandle, Model, Timer, TimerMode};
-use std::{cell::RefCell, rc::Rc, sync::atomic::Ordering, time::Duration};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::atomic::Ordering, time::Duration};
 pub(crate) fn query(ui: &OrcaWindow) -> (Query, String) {
     let view = ui.shell().get_view().to_string();
     (
@@ -50,6 +50,20 @@ pub(crate) fn install(
     browse: Rc<Timer>,
 ) {
     install_refresh(ui, service.clone());
+    let page_searches = Rc::new(RefCell::new(HashMap::<String, slint::SharedString>::new()));
+    {
+        let weak = ui.as_weak();
+        let page_searches = page_searches.clone();
+        ui.library().on_search_for_page(move |page| {
+            let mut searches = page_searches.borrow_mut();
+            if let Some(ui) = weak.upgrade() {
+                if ui.library().get_detail_key().is_empty() {
+                    searches.insert(ui.shell().get_view().into(), ui.library().get_search());
+                }
+            }
+            searches.get(page.as_str()).cloned().unwrap_or_default()
+        });
+    }
 
     let CatalogModels {
         tracks,
@@ -168,6 +182,7 @@ pub(crate) fn install(
         let catalog_groups = groups.clone();
         let header_cache = cache.clone();
         let catalog_scroll = catalog_scroll.clone();
+        let page_searches = page_searches.clone();
         ui.library().on_open_group(move |key, secondary, title| {
             if let Some(ui) = weak.upgrade() {
                 if ui.library().get_catalog_loading() {
@@ -183,6 +198,9 @@ pub(crate) fn install(
                     })
                     .cloned();
                 if ui.library().get_detail_key().is_empty() {
+                    page_searches
+                        .borrow_mut()
+                        .insert(ui.shell().get_view().into(), ui.library().get_search());
                     *catalog_scroll.borrow_mut() = Some((
                         ui.shell().get_view().to_string(),
                         ui.library().get_catalog_scroll_y(),
@@ -260,7 +278,16 @@ pub(crate) fn install(
                         }
                     }
                 }
-                ui.library().set_search("".into());
+                let search = if ui.library().get_detail_key().is_empty() {
+                    page_searches
+                        .borrow()
+                        .get(ui.shell().get_view().as_str())
+                        .cloned()
+                        .unwrap_or_default()
+                } else {
+                    "".into()
+                };
+                ui.library().set_search(search);
                 ui.library().invoke_browse();
             }
         });

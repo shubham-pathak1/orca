@@ -24,7 +24,9 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
             {
                 return;
             }
-            ui.shell().set_view(kind);
+            if ui.shell().get_view() != kind {
+                ui.library().invoke_switch_page(kind);
+            }
             ui.library().invoke_open_group(key.clone(), secondary, key);
         }
     });
