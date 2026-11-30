@@ -126,6 +126,10 @@ pub(super) fn apply_track(
         return true;
     }
     neighbors.borrow_mut().clear();
+    ui.dialogs().set_playlist_picker_open(false);
+    ui.dialogs().set_playlist_picker_loading(false);
+    ui.dialogs().set_playlist_choices(Default::default());
+    ui.player().set_waveform(crate::presentation::waveform(&[]));
     ui.player().set_liked(false);
     if track.id > 0 {
         let _ = poll_service.tx.send(Request::LikedStatus(track.id));

@@ -279,7 +279,8 @@ pub(super) fn drain_events(
                 );
             }
             Event::PlaylistChoices(song_id, groups, selected)
-                if ui.player().get_now().id as i64 == song_id =>
+                if ui.dialogs().get_playlist_picker_open()
+                    && ui.player().get_now().id as i64 == song_id =>
             {
                 ui.dialogs().set_playlist_choices(
                     Rc::new(VecModel::from(

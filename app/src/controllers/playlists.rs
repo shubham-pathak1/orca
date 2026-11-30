@@ -230,6 +230,9 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                 }
                 "add" | "add-current" | "remove-current" => {
                     let song_id = if action == "add-current" || action == "remove-current" {
+                        if !ui.dialogs().get_playlist_picker_open() {
+                            return;
+                        }
                         ui.player().get_now().id
                     } else {
                         ui.dialogs().get_menu_song().id
