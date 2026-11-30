@@ -101,7 +101,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
     let mut initial_statistics = true;
     let mut session_save_failed = false;
     let mut pending_scans = std::collections::VecDeque::<String>::new();
-    let mut was_scanning = false;
+    let mut active_scan = None;
     let _ = events.send(Event::Modes(
         playback.navigation.shuffle,
         playback.navigation.repeat,
@@ -145,11 +145,12 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
             let _ = events.send(Event::Error(error));
         }
     }
-    pending_scans.extend(
-        roots
-            .into_iter()
-            .filter(|root| std::path::Path::new(root).is_dir()),
-    );
+    let mut available_roots: std::collections::HashSet<_> = roots
+        .into_iter()
+        .filter(|root| std::path::Path::new(root).is_dir())
+        .collect();
+    pending_scans.extend(available_roots.iter().cloned());
+    let mut checked_roots = Instant::now();
     let mut reconcile = true;
     let mut source_mutation = false;
     let mut window_open = true;
@@ -279,6 +280,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             backend.folder_children(&current, adding.then_some(root.as_str()))?;
                         if adding && root == current && nodes.is_empty() {
                             let root = backend.add_folder_with_rules(&root, &[])?;
+                            requeue_interrupted_scan(&mut active_scan, &mut pending_scans);
                             if !pending_scans.contains(&root) {
                                 pending_scans.push_back(root);
                             }
@@ -295,6 +297,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     }
                     Request::AddFolder(root, rules) => {
                         let root = backend.add_folder_with_rules(&root, &rules)?;
+                        requeue_interrupted_scan(&mut active_scan, &mut pending_scans);
                         if !pending_scans.contains(&root) {
                             pending_scans.push_back(root);
                         }
@@ -302,6 +305,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     }
                     Request::SetFolderRule { root, path, mode } => {
                         backend.set_folder_rule(&path, &mode)?;
+                        requeue_interrupted_scan(&mut active_scan, &mut pending_scans);
                         if !pending_scans.contains(&root) {
                             pending_scans.push_back(root.clone());
                         }
@@ -412,6 +416,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             let removing = request.removes_source();
                             if removing {
                                 backend.cancel_and_join_scan();
+                                requeue_interrupted_scan(&mut active_scan, &mut pending_scans);
                                 source_mutation = true;
                             }
                             if !operation_dispatch::enqueue(&operations, &events, request)
@@ -551,6 +556,25 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
             for folder in watcher.due() {
                 if !pending_scans.contains(&folder) {
                     pending_scans.push_back(folder);
+                }
+            }
+        }
+        if checked_roots.elapsed() >= Duration::from_secs(5) {
+            checked_roots = Instant::now();
+            if let Ok(roots) = backend.library_roots() {
+                let present: std::collections::HashSet<_> = roots
+                    .iter()
+                    .filter(|root| std::path::Path::new(root).is_dir())
+                    .cloned()
+                    .collect();
+                if present != available_roots {
+                    for root in present.difference(&available_roots) {
+                        if !pending_scans.contains(root) && active_scan.as_ref() != Some(root) {
+                            pending_scans.push_back(root.clone());
+                        }
+                    }
+                    available_roots = present;
+                    reconcile = true;
                 }
             }
         }
@@ -779,6 +803,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         }
                     }
                 }
+                let finished_scan = !snapshot.scanning && active_scan.take().is_some();
                 if snapshot.revision != last_revision {
                     last_revision = snapshot.revision;
                     library_change_pending = true;
@@ -787,19 +812,23 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     library_change_pending = false;
                     let _ =
                         events.send(Event::Statistics(backend.statistics().unwrap_or_default()));
+                    if finished_scan {
+                        let _ = events.send(Event::LibraryScanned);
+                    }
                     if !initial_statistics {
                         let _ = events.send(Event::LibraryChanged);
                     }
                     initial_statistics = false;
                 }
                 if !snapshot.scanning && !source_mutation {
-                    if was_scanning {
+                    if finished_scan {
                         reconcile = true;
                     }
                     if let Some(folder) = pending_scans.pop_front() {
                         if let Err(error) = backend.start_scan(&folder) {
                             let _ = events.send(Event::Error(error));
                         } else {
+                            active_scan = Some(folder);
                             if let Some(watcher) = watcher.as_mut() {
                                 let roots = backend.library_roots().unwrap_or_default();
                                 for error in watcher.sync(&roots) {
@@ -809,7 +838,6 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         }
                     }
                 }
-                was_scanning = snapshot.scanning;
                 if saved.elapsed() >= Duration::from_secs(2) {
                     if audio {
                         // An unavailable track or output may leave the startup snapshot empty.
@@ -887,4 +915,15 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
     }
     backend.cancel_scan();
     backend.shutdown();
+}
+
+fn requeue_interrupted_scan(
+    active: &mut Option<String>,
+    pending: &mut std::collections::VecDeque<String>,
+) {
+    if let Some(root) = active.take() {
+        if !pending.contains(&root) {
+            pending.push_back(root);
+        }
+    }
 }

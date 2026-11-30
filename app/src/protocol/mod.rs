@@ -94,6 +94,7 @@ pub enum Event {
     Error(String),
     Ready,
     LibraryChanged,
+    LibraryScanned,
     Font(String, Vec<u8>),
 }
 #[derive(Clone, Serialize, Deserialize)]

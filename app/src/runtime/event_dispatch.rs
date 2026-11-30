@@ -104,6 +104,10 @@ pub(super) fn drain_events(
             },
             Event::Ready => ui.library().invoke_browse(),
             Event::LibraryChanged => ui.library().invoke_browse(),
+            Event::LibraryScanned => {
+                tracks.cache.borrow_mut().clear();
+                update_images = true;
+            }
             Event::CollectionDraft(value) => {
                 if let Ok(value) = serde_json::from_str(&value) {
                     update_images |= stage_collection_draft(ui, &value);
