@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+fn playlist_exports_keep_missing_paths_and_stale_edits_fail() {
+    use types::PlaylistEdit;
+    let f = Fixture::new();
+    let b = f.backend();
+    seed(&b);
+    let id = db::create_playlist(&b.conn, "Mix", None).unwrap();
+    db::add_to_playlist(&b.conn, id, 1).unwrap();
+    db::add_to_playlist(&b.conn, id, 2).unwrap();
+    db::add_to_playlist(&b.conn, id, 3).unwrap();
+    b.conn
+        .execute(
+            "UPDATE songs SET library_visible=0,scan_missing=(id=2) WHERE id IN (2,3)",
+            [],
+        )
+        .unwrap();
+    let file = f.0.join("Mix.m3u8");
+    let request = serde_json::json!({"action":"export-playlist","id":id,"file":file});
+    let result: serde_json::Value =
+        serde_json::from_str(&b.operation(&request.to_string()).unwrap()).unwrap();
+    assert_eq!(result["exported"], 2);
+    let playlist = fs::read_to_string(file).unwrap();
+    assert!(playlist.contains("two.wav"));
+    assert!(!playlist.contains("three.wav"));
+    b.edit_playlist(PlaylistEdit::Delete { id }).unwrap();
+    assert!(b
+        .edit_playlist(PlaylistEdit::Rename {
+            id,
+            name: "New name".into()
+        })
+        .is_err());
+    assert!(b
+        .edit_playlist(PlaylistEdit::RemoveMany {
+            id: Some(id),
+            song_ids: vec![1]
+        })
+        .is_err());
+}
+
+#[test]
 fn legacy_playlists_import_with_distinct_names_and_stale_export_keeps_existing_file() {
     let f = Fixture::new();
     let b = f.backend();

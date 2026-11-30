@@ -98,12 +98,7 @@ pub fn remove_from_playlist(
     playlist_id: i64,
     song_id: i64,
 ) -> Result<(), String> {
-    conn.execute(
-        "DELETE FROM playlist_songs WHERE playlist_id = ?1 AND song_id = ?2",
-        params![playlist_id, song_id],
-    )
-    .map_err(|error| error.to_string())?;
-    Ok(())
+    remove_many_from_playlist(conn, playlist_id, &[song_id])
 }
 
 pub fn remove_many_from_playlist(
@@ -114,6 +109,7 @@ pub fn remove_many_from_playlist(
     let transaction = conn
         .unchecked_transaction()
         .map_err(|error| error.to_string())?;
+    ensure_playlist(&transaction, playlist_id)?;
     {
         let mut statement = transaction
             .prepare("DELETE FROM playlist_songs WHERE playlist_id = ?1 AND song_id = ?2")
@@ -177,22 +173,13 @@ pub fn get_playlist_export_songs(
     let tx = conn
         .unchecked_transaction()
         .map_err(|error| error.to_string())?;
-    if !tx
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM playlists WHERE id=?1)",
-            [playlist_id],
-            |row| row.get::<_, bool>(0),
-        )
-        .map_err(|error| error.to_string())?
-    {
-        return Err("Playlist no longer exists".into());
-    }
+    ensure_playlist(&tx, playlist_id)?;
     let mut statement = tx
         .prepare(
             "SELECT s.path, s.title, s.artist, s.duration
              FROM playlist_songs ps
-             INNER JOIN active_songs s ON s.id = ps.song_id
-             WHERE ps.playlist_id = ?1
+             INNER JOIN songs s ON s.id = ps.song_id
+             WHERE ps.playlist_id = ?1 AND (s.library_visible=1 OR s.scan_missing=1)
              GROUP BY s.id
              ORDER BY MIN(ps.position),s.id",
         )
@@ -227,12 +214,32 @@ pub fn delete_playlist(conn: &Connection, playlist_id: i64) -> Result<(), String
 }
 
 pub fn rename_playlist(conn: &Connection, playlist_id: i64, new_name: &str) -> Result<(), String> {
-    conn.execute(
-        "UPDATE playlists SET name = ?1 WHERE id = ?2",
-        params![new_name, playlist_id],
-    )
-    .map_err(|error| error.to_string())?;
-    Ok(())
+    let changed = conn
+        .execute(
+            "UPDATE playlists SET name = ?1 WHERE id = ?2",
+            params![new_name, playlist_id],
+        )
+        .map_err(|error| error.to_string())?;
+    if changed == 0 {
+        Err("Playlist no longer exists".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn ensure_playlist(conn: &Connection, id: i64) -> Result<(), String> {
+    let exists = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM playlists WHERE id=?1)",
+            [id],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if exists {
+        Ok(())
+    } else {
+        Err("Playlist no longer exists".into())
+    }
 }
 
 #[cfg(test)]
