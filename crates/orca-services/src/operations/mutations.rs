@@ -53,6 +53,8 @@ pub(super) fn run(
                         .map_err(|e| format!("Could not read cover: {e}"))?;
                     let bytes = fs::read(file).map_err(|e| e.to_string())?;
                     let format = image::guess_format(&bytes).map_err(|e| e.to_string())?;
+                    image::load_from_memory_with_format(&bytes, format)
+                        .map_err(|e| format!("Could not decode cover: {e}"))?;
                     let paths = orca_core::artwork_cache::persist_artwork(
                         &backend.data_dir.join("artwork"),
                         &bytes,

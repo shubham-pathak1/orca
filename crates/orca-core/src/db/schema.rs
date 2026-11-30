@@ -14,6 +14,7 @@ const COMPOSER_MIGRATION: i64 = 7;
 const COMMA_ARTISTS_MIGRATION: i64 = 8;
 const SONG_CACHE_MIGRATION: i64 = 9;
 const ALBUM_ARTWORK_KEY_MIGRATION: i64 = 10;
+const ALBUM_FOLDER_CACHE_MIGRATION: i64 = 11;
 const LITERAL_COMMA_ARTISTS_MIGRATION: i64 = 12;
 const LIKES_PREVIEW_VERSION: i64 = 3;
 const LIKES_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS liked_songs (
@@ -280,11 +281,11 @@ fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
         "album_artist",
         "TEXT NOT NULL DEFAULT 'Unknown Artist'",
     )?;
-    if tx.execute(
+    let migrated_album_keys = tx.execute(
         "INSERT OR IGNORE INTO orca_schema_migrations(revision) VALUES(?1)",
         [ALBUM_ARTWORK_KEY_MIGRATION],
-    )? != 0
-    {
+    )? != 0;
+    if migrated_album_keys {
         tx.execute_batch(
             "WITH pairs AS (
                 SELECT DISTINCT album_artist,album,album_artist || ':' || album AS legacy_key
@@ -368,6 +369,16 @@ fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
                  BEGIN UPDATE folder_cache_state SET revision=revision+1 WHERE id=1; END;"
             ))?;
         }
+    }
+    let invalidate_folders = tx.execute(
+        "INSERT OR IGNORE INTO orca_schema_migrations(revision) VALUES(?1)",
+        [ALBUM_FOLDER_CACHE_MIGRATION],
+    )? != 0;
+    if migrated_album_keys || invalidate_folders {
+        tx.execute(
+            "UPDATE folder_cache_state SET revision=revision+1 WHERE id=1",
+            [],
+        )?;
     }
     if tx.execute(
         "INSERT OR IGNORE INTO orca_schema_migrations(revision) VALUES(?1)",

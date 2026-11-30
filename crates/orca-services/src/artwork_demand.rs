@@ -80,8 +80,12 @@ impl Backend {
                         || secondary == "Unknown Artist")
                 || !seen.insert((
                     kind.to_string(),
-                    key.to_lowercase(),
-                    secondary.to_lowercase(),
+                    if candidate.kind == CollectionKind::Artists {
+                        key.to_ascii_lowercase()
+                    } else {
+                        key.into()
+                    },
+                    secondary.to_string(),
                 ))
             {
                 continue;
