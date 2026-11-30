@@ -19,7 +19,7 @@ pub(super) fn run(
             let file = Path::new(file);
             let text = crate::media::read_text(file, 16 * 1024 * 1024)?;
             let base = file.parent().unwrap_or(Path::new("."));
-            let paths: HashMap<_, _> = db::get_song_path_index(&backend.conn)?
+            let paths: HashMap<_, _> = db::get_active_song_path_index(&backend.conn)?
                 .into_iter()
                 .map(|(p, id)| (path_key(Path::new(&p)), id))
                 .collect();
@@ -31,15 +31,22 @@ pub(super) fn run(
                 if line.is_empty() || line.starts_with('#') {
                     continue;
                 }
-                let line = line
-                    .strip_prefix("file:///")
-                    .or_else(|| line.strip_prefix("file://"))
-                    .unwrap_or(line);
-                let path = Path::new(line);
-                let path = if path.is_absolute() {
-                    path.to_path_buf()
+                let path = if line
+                    .get(..5)
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:"))
+                {
+                    let Some(path) = url::Url::parse(line)
+                        .ok()
+                        .and_then(|url| url.to_file_path().ok())
+                    else {
+                        missing += 1;
+                        continue;
+                    };
+                    path
+                } else if Path::new(line).is_absolute() {
+                    Path::new(line).to_path_buf()
                 } else {
-                    base.join(path)
+                    base.join(line)
                 };
                 match paths.get(&path_key(&path)) {
                     Some(&id) if seen.insert(id) => ids.push(id),

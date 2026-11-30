@@ -295,3 +295,26 @@ fn playlist_import_deduplicates_and_exports_in_file_order() {
     assert_eq!(Path::new(entries[0]).file_name().unwrap(), "second.wav");
     assert_eq!(Path::new(entries[1]).file_name().unwrap(), "first.wav");
 }
+
+#[test]
+fn playlist_import_decodes_file_urls_and_skips_hidden_songs() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    let visible = fixture.0.join("First Song.wav");
+    let hidden = fixture.0.join("hidden.wav");
+    for (path, shown) in [(&visible, true), (&hidden, false)] {
+        fs::write(path, b"fixture").unwrap();
+        backend.conn.execute(
+            "INSERT INTO songs(path,title,artist,duration,library_visible) VALUES(?1,'Song','Artist',1000,?2)",
+            params![path.to_str().unwrap(), shown],
+        ).unwrap();
+    }
+    let url = url::Url::from_file_path(visible).unwrap();
+    let playlist = fixture.0.join("Import.m3u8");
+    fs::write(&playlist, format!("{url}\nhidden.wav\n")).unwrap();
+    let request = serde_json::json!({"action":"import-playlist","file":playlist});
+    let result: serde_json::Value =
+        serde_json::from_str(&backend.operation(&request.to_string()).unwrap()).unwrap();
+    assert_eq!(result["imported"], 1);
+    assert_eq!(result["unavailable"], 1);
+}

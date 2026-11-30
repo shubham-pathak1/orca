@@ -138,9 +138,15 @@ pub fn get_song_playlist_ids(conn: &Connection, song_id: i64) -> Result<Vec<i64>
 }
 
 pub fn get_song_path_index(conn: &Connection) -> Result<HashMap<String, i64>, String> {
-    let mut statement = conn
-        .prepare("SELECT id, path FROM songs")
-        .map_err(|error| error.to_string())?;
+    song_path_index(conn, "SELECT id, path FROM songs")
+}
+
+pub fn get_active_song_path_index(conn: &Connection) -> Result<HashMap<String, i64>, String> {
+    song_path_index(conn, "SELECT id, path FROM active_songs")
+}
+
+fn song_path_index(conn: &Connection, sql: &str) -> Result<HashMap<String, i64>, String> {
+    let mut statement = conn.prepare(sql).map_err(|error| error.to_string())?;
     let rows = statement
         .query_map([], |row| {
             Ok((row.get::<_, String>(1)?, row.get::<_, i64>(0)?))
