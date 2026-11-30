@@ -307,6 +307,7 @@ fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     ensure_column(&tx, "songs", "file_size", "INTEGER")?;
     ensure_column(&tx, "songs", "file_identity", "TEXT")?;
     ensure_column(&tx, "songs", "scan_missing", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column(&tx, "waveforms", "source_version", "TEXT")?;
     if tx.execute(
         "INSERT OR IGNORE INTO orca_schema_migrations(revision) VALUES(?1)",
         [SONG_CACHE_MIGRATION],

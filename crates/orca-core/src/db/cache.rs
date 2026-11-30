@@ -60,11 +60,12 @@ pub fn get_cached_waveform(
     conn: &Connection,
     song_path: &str,
     buckets: usize,
+    source_version: &str,
 ) -> Result<Option<Vec<f32>>, String> {
     let peaks: Option<String> = conn
         .query_row(
-            "SELECT peaks FROM waveforms WHERE song_path = ?1 AND buckets = ?2",
-            params![song_path, buckets as i64],
+            "SELECT peaks FROM waveforms WHERE song_path = ?1 AND buckets = ?2 AND source_version = ?3",
+            params![song_path, buckets as i64, source_version],
             |row| row.get(0),
         )
         .optional()
@@ -83,6 +84,7 @@ pub fn save_waveform(
     song_path: &str,
     buckets: usize,
     peaks: &[f32],
+    source_version: &str,
 ) -> Result<(), String> {
     let serialized_peaks = peaks
         .iter()
@@ -91,10 +93,11 @@ pub fn save_waveform(
         .join(",");
 
     conn.execute(
-        "INSERT INTO waveforms (song_path, buckets, peaks)
-         VALUES (?1, ?2, ?3)
-         ON CONFLICT(song_path, buckets) DO UPDATE SET peaks = excluded.peaks",
-        params![song_path, buckets as i64, serialized_peaks],
+        "INSERT INTO waveforms (song_path, buckets, peaks, source_version)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(song_path, buckets) DO UPDATE SET
+             peaks = excluded.peaks, source_version = excluded.source_version",
+        params![song_path, buckets as i64, serialized_peaks, source_version],
     )
     .map_err(|error| error.to_string())?;
     Ok(())

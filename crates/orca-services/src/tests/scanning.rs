@@ -25,7 +25,7 @@ fn replacement_detection_and_new_ids_survive_explicit_rescans() {
     fs::write(&source, b"first").unwrap();
     scan(&mut backend, &music);
     let before = db::get_all_songs(&backend.conn).unwrap().pop().unwrap();
-    db::save_waveform(&backend.conn, &before.path, 2, &[0.5, 0.5]).unwrap();
+    db::save_waveform(&backend.conn, &before.path, 2, &[0.5, 0.5], "original").unwrap();
     let modified = fs::metadata(&source).unwrap().modified().unwrap();
     fs::rename(&source, fixture.0.join("old.mp3")).unwrap();
     fs::write(&source, b"other").unwrap();
@@ -37,7 +37,7 @@ fn replacement_detection_and_new_ids_survive_explicit_rescans() {
         .unwrap();
     scan(&mut backend, &music);
     assert_eq!(
-        db::get_cached_waveform(&backend.conn, &before.path, 2).unwrap(),
+        db::get_cached_waveform(&backend.conn, &before.path, 2, "original").unwrap(),
         None
     );
     fs::remove_file(&source).unwrap();
@@ -95,7 +95,7 @@ fn rescan_preserves_song_identity_and_user_data_after_rename() {
     db::add_to_playlist(&backend.conn, playlist, id).unwrap();
     db::set_song_liked(&backend.conn, id, true).unwrap();
     db::set_lyrics(&backend.conn, &song.path, "Saved lyrics").unwrap();
-    db::save_waveform(&backend.conn, &song.path, 1, &[0.5]).unwrap();
+    db::save_waveform(&backend.conn, &song.path, 1, &[0.5], "original").unwrap();
 
     fs::copy(&original, folder.join("copy.mp3")).unwrap();
     fs::rename(&original, &renamed).unwrap();
@@ -114,7 +114,7 @@ fn rescan_preserves_song_identity_and_user_data_after_rename() {
         Some("Saved lyrics")
     );
     assert_eq!(
-        db::get_cached_waveform(&backend.conn, &song.path, 1).unwrap(),
+        db::get_cached_waveform(&backend.conn, &song.path, 1, "original").unwrap(),
         Some(vec![0.5])
     );
 

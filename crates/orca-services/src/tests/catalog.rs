@@ -291,14 +291,29 @@ fn song_pages_and_now_playing_preserve_the_explicit_flag() {
 }
 
 #[test]
-fn oversized_waveform_requests_reuse_the_decoder_sized_cache_without_opening_audio() {
+fn oversized_waveform_requests_reuse_matching_cache_and_ignore_replaced_audio() {
     let fixture = Fixture::new();
     let backend = fixture.backend();
-    seed(&backend);
+    let source = fixture.0.join("waveform.wav");
+    fs::write(&source, b"cached fixture").unwrap();
+    let path = source.to_str().unwrap();
+    backend.conn.execute("INSERT INTO songs(path,title,artist,album_artist,album,duration) VALUES(?1,'Waveform','Artist','Artist','Album',1000)", [path]).unwrap();
+    let version = orca_core::atomic_file::FileVersion::read(&source)
+        .unwrap()
+        .token();
     let peaks = vec![0.25; orca_core::audio_engine::MAX_WAVEFORM_BUCKETS];
-    db::save_waveform(&backend.conn, "two.wav", peaks.len(), &peaks).unwrap();
-    assert_eq!(backend.waveform("two.wav", u32::MAX).unwrap(), peaks);
-    assert_eq!(backend.waveform("two.wav", 2048).unwrap(), peaks);
+    db::save_waveform(&backend.conn, path, peaks.len(), &peaks, &version).unwrap();
+    assert_eq!(backend.waveform(path, u32::MAX).unwrap(), peaks);
+    assert_eq!(backend.waveform(path, 2048).unwrap(), peaks);
+    let mut wav = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    wav.extend_from_slice(&8000u32.to_le_bytes());
+    wav.extend_from_slice(&16000u32.to_le_bytes());
+    wav.extend_from_slice(b"\x02\0\x10\0data\x02\0\0\0\0\0");
+    fs::write(&source, wav).unwrap();
+    assert_eq!(
+        backend.waveform(path, 2048).unwrap(),
+        vec![0.0; peaks.len()]
+    );
 }
 
 #[test]
