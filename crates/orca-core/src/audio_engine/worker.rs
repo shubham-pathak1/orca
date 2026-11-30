@@ -81,6 +81,32 @@ fn restart_current_with_eq(
     }
 }
 
+fn append_queued_track(
+    sink: &Sink,
+    path: &str,
+    generation: u64,
+    sender: &mpsc::Sender<AudioCommand>,
+    eq: (bool, [f32; 5]),
+    replaygain: &Arc<AtomicBool>,
+    visualizer: &Arc<Mutex<std::collections::VecDeque<f32>>>,
+) -> Result<(), String> {
+    let sender = sender.clone();
+    let next = path.to_owned();
+    let on_start = Box::new(move |duration| {
+        let _ = sender.send(AudioCommand::UpdateMetadata(next, duration, generation));
+    });
+    let (_, source) = create_track_source(
+        path,
+        Duration::ZERO,
+        eq.0,
+        eq.1,
+        replaygain,
+        visualizer,
+        Some(on_start),
+    )?;
+    sink.append(source)
+}
+
 pub fn spawn_audio_thread<F>(
     event_callback: Option<F>,
 ) -> (
@@ -172,6 +198,7 @@ where
         let mut recovery_notice: Option<String> = None;
         let mut negotiated_rate = None;
         let mut deferred_next: Option<String> = None;
+        let mut processed_next: Option<(String, u64)> = None;
 
         loop {
             let msg = if pending_command.is_some() {
@@ -637,10 +664,16 @@ where
                         }
                     }
                     AudioCommand::Resume => {
-                        if buffered && !playing {
+                        if playing || current_path.is_none() {
+                            continue;
+                        }
+                        if buffered {
                             let Some(path) = current_path.as_deref() else {
                                 continue;
                             };
+                            let queued = processed_next
+                                .take()
+                                .filter(|(_, generation)| *generation == source_generation);
                             output.as_ref().unwrap().discard_pending();
                             source_generation = source_generation.wrapping_add(1);
                             primary.stop();
@@ -660,6 +693,22 @@ where
                             ) {
                                 report_playback_error(&thread_state, "resume", &error, false);
                                 continue;
+                            }
+                            if let Some((next, _)) = queued {
+                                match append_queued_track(
+                                    &primary,
+                                    &next,
+                                    source_generation,
+                                    &thread_tx,
+                                    (eq_enabled, eq_gains),
+                                    &replaygain,
+                                    &thread_vis,
+                                ) {
+                                    Ok(()) => processed_next = Some((next, source_generation)),
+                                    Err(error) => {
+                                        report_playback_error(&thread_state, "queue", &error, false)
+                                    }
+                                }
                             }
                         }
                         primary.play();
@@ -844,6 +893,7 @@ where
                     }
                     AudioCommand::QueueNext(path) => {
                         deferred_next = None;
+                        processed_next = None;
                         if requested_output.exclusive {
                             match track_sample_rate(&path) {
                                 Ok(rate) if negotiated_rate != Some(rate) => {
@@ -858,38 +908,30 @@ where
                             }
                         }
                         thread_state.lock().unwrap().error.clear();
-                        let thread_tx_inner = thread_tx.clone();
-                        let path_inner = path.clone();
-                        let generation = source_generation;
-
-                        let on_start = Box::new(move |duration| {
-                            let _ = thread_tx_inner.send(AudioCommand::UpdateMetadata(
-                                path_inner, duration, generation,
-                            ));
-                        });
-
-                        match create_track_source(
+                        match append_queued_track(
+                            &primary,
                             &path,
-                            Duration::from_millis(0),
-                            eq_enabled,
-                            eq_gains,
+                            source_generation,
+                            &thread_tx,
+                            (eq_enabled, eq_gains),
                             &replaygain,
                             &thread_vis,
-                            Some(on_start),
                         ) {
-                            Ok((_, source)) => {
-                                if let Err(error) = primary.append(source) {
-                                    report_playback_error(&thread_state, "queue", &error, false);
-                                }
-                            }
-                            Err(e) => {
-                                report_playback_error(&thread_state, "queue", &e.to_string(), false)
+                            Ok(()) => processed_next = Some((path, source_generation)),
+                            Err(error) => {
+                                report_playback_error(&thread_state, "queue", &error, false)
                             }
                         }
                     }
                     AudioCommand::UpdateMetadata(path, d, generation) => {
                         if generation != source_generation {
                             continue;
+                        }
+                        if processed_next
+                            .as_ref()
+                            .is_some_and(|(next, _)| next == &path)
+                        {
+                            processed_next = None;
                         }
                         current_path = Some(path.clone());
                         position_base_ms = 0;
