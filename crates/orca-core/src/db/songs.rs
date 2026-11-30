@@ -24,6 +24,10 @@ pub fn save_scanned_songs(
         .map_err(|error| error.to_string())?;
     let mut renamed = Vec::new();
     for (song, identity) in songs {
+        #[cfg(windows)]
+        if let Some(id) = adopt_normalized_song_path(&tx, song)? {
+            renamed.push(id);
+        }
         if let Some(identity) = identity {
             if let Some(id) = adopt_renamed_song(&tx, song, identity)? {
                 renamed.push(id);
@@ -32,7 +36,7 @@ pub fn save_scanned_songs(
         upsert_song(&tx, song)?;
         tx.execute(
             "UPDATE songs SET file_identity=?1, scan_missing=0, library_visible=1
-             WHERE path=?2 AND (file_identity IS NOT ?1 OR scan_missing=1)",
+             WHERE path=?2 AND (file_identity IS NOT ?1 OR scan_missing=1 OR library_visible=0)",
             params![identity, song.path],
         )
         .map_err(|error| error.to_string())?;
@@ -46,6 +50,21 @@ pub fn save_scanned_songs(
     }
     tx.commit().map_err(|error| error.to_string())?;
     Ok(renamed)
+}
+
+#[cfg(windows)]
+fn adopt_normalized_song_path(conn: &Connection, song: &LocalSong) -> Result<Option<i64>, String> {
+    let key = crate::scanner::normalized_path_key(Path::new(&song.path));
+    let previous = conn.query_row(
+        "SELECT id,path FROM songs WHERE lower(replace(replace(path,char(92),'/'),'//?/',''))=?1 AND path!=?2",
+        params![key,song.path],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+    ).optional().map_err(|e| e.to_string())?;
+    if let Some((id, path)) = previous {
+        rebase_song_path(conn, id, &path, &song.path)?;
+        return Ok(Some(id));
+    }
+    Ok(None)
 }
 
 fn adopt_renamed_song(
@@ -82,22 +101,32 @@ fn adopt_renamed_song(
     if !replaced_path {
         return Ok(None);
     }
+    rebase_song_path(conn, id, &old_path, &song.path)?;
+    Ok(Some(id))
+}
+
+pub fn rebase_song_path(
+    conn: &Connection,
+    id: i64,
+    old_path: &str,
+    new_path: &str,
+) -> Result<(), String> {
     conn.execute(
-        "UPDATE songs SET path=?1, library_visible=1 WHERE id=?2",
-        params![song.path, id],
+        "UPDATE songs SET path=?1 WHERE id=?2",
+        params![new_path, id],
     )
     .map_err(|error| error.to_string())?;
     conn.execute(
         "UPDATE waveforms SET song_path=?1 WHERE song_path=?2",
-        params![song.path, old_path],
+        params![new_path, old_path],
     )
     .map_err(|error| error.to_string())?;
     conn.execute(
         "UPDATE OR REPLACE lyrics SET song_path=?1 WHERE song_path=?2",
-        params![song.path, old_path],
+        params![new_path, old_path],
     )
     .map_err(|error| error.to_string())?;
-    Ok(Some(id))
+    Ok(())
 }
 
 /// A metadata save updates the song, explicit cover removal and lyrics cache together.
@@ -184,8 +213,8 @@ pub fn replace_songs_in_db(conn: &Connection, songs: &[LocalSong]) -> Result<(),
 
 fn upsert_song(conn: &Connection, song: &LocalSong) -> Result<(), String> {
     conn.execute(
-        "INSERT INTO songs (title, artist, album_artist, album, year, track_number, disc_number, genre, path, duration, artwork_url, artwork_thumb_url, artwork_preview_url, lyrics, sample_rate, bitrate, bit_depth, format, modified_at, file_size, explicit_advisory, composer)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
+        "INSERT INTO songs (id, title, artist, album_artist, album, year, track_number, disc_number, genre, path, duration, artwork_url, artwork_thumb_url, artwork_preview_url, lyrics, sample_rate, bitrate, bit_depth, format, modified_at, file_size, explicit_advisory, composer)
+         VALUES ((SELECT max_id+1 FROM song_id_sequence), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
          ON CONFLICT DO UPDATE SET
              title = excluded.title,
              artist = excluded.artist,

@@ -14,6 +14,40 @@ fn scan(backend: &mut Backend, folder: &Path) {
     }
 }
 
+#[cfg(any(windows, unix))]
+#[test]
+fn replacement_detection_and_new_ids_survive_explicit_rescans() {
+    let fixture = Fixture::new();
+    let mut backend = fixture.backend();
+    let music = fixture.0.join("music");
+    fs::create_dir(&music).unwrap();
+    let source = music.join("source.mp3");
+    fs::write(&source, b"first").unwrap();
+    scan(&mut backend, &music);
+    let before = db::get_all_songs(&backend.conn).unwrap().pop().unwrap();
+    db::save_waveform(&backend.conn, &before.path, 2, &[0.5, 0.5]).unwrap();
+    let modified = fs::metadata(&source).unwrap().modified().unwrap();
+    fs::rename(&source, fixture.0.join("old.mp3")).unwrap();
+    fs::write(&source, b"other").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&source)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    scan(&mut backend, &music);
+    assert_eq!(
+        db::get_cached_waveform(&backend.conn, &before.path, 2).unwrap(),
+        None
+    );
+    fs::remove_file(&source).unwrap();
+    scan(&mut backend, &music);
+    fs::write(music.join("new.mp3"), b"third").unwrap();
+    scan(&mut backend, &music);
+    let after = db::get_all_songs(&backend.conn).unwrap().pop().unwrap();
+    assert!(after.id > before.id);
+}
+
 #[test]
 fn scan_persists_tracks_and_shutdown_joins_cancelled_worker() {
     let f = Fixture::new();

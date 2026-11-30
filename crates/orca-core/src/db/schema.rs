@@ -371,6 +371,14 @@ fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     if version != MIN_READER_VERSION {
         tx.pragma_update(None, "user_version", MIN_READER_VERSION)?;
     }
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS song_id_sequence(max_id INTEGER NOT NULL);
+         INSERT INTO song_id_sequence SELECT COALESCE(MAX(id),0) FROM songs
+             HAVING NOT EXISTS(SELECT 1 FROM song_id_sequence);
+         CREATE TRIGGER IF NOT EXISTS song_id_high_water AFTER INSERT ON songs
+             WHEN NEW.id > (SELECT max_id FROM song_id_sequence)
+             BEGIN UPDATE song_id_sequence SET max_id=NEW.id; END;",
+    )?;
     tx.commit()
 }
 

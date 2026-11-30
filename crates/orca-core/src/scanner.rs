@@ -78,6 +78,19 @@ pub fn is_supported_audio_file(path: &Path) -> bool {
     )
 }
 
+/// Match the Windows library's path identity index.
+pub fn normalized_path_key(path: &Path) -> String {
+    let value = path.to_string_lossy();
+    if cfg!(windows) {
+        value
+            .replace('\\', "/")
+            .replace("//?/", "")
+            .to_ascii_lowercase()
+    } else {
+        value.into_owned()
+    }
+}
+
 /// Identify a file across renames on the same volume.
 #[cfg(windows)]
 pub fn file_identity(path: &Path, _: &fs::Metadata) -> Option<String> {

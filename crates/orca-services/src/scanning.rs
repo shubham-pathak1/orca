@@ -31,8 +31,15 @@ impl Backend {
         }
         let mut roots = self.library_roots()?;
         let root = folder.to_string_lossy().to_string();
+        let root_key = scanner::normalized_path_key(&folder);
+        let current = roots.clone();
+        roots.retain(|entry| {
+            entry == &root || scanner::normalized_path_key(Path::new(entry)) != root_key
+        });
         if !roots.contains(&root) {
             roots.push(root);
+        }
+        if roots != current {
             db::set_setting(
                 &self.conn,
                 "library_scan_roots",
@@ -96,7 +103,7 @@ fn scan_folder(data_dir: &Path, folder: &Path, state: &ScanState) -> Result<(), 
     let mut seen_ids = std::collections::HashSet::<i64>::new();
     let mut existing_song = conn
         .prepare_cached(
-            "SELECT id,modified_at,file_size,file_identity IS NOT NULL,scan_missing FROM songs WHERE path=?1",
+            "SELECT id,modified_at,file_size,file_identity,scan_missing FROM songs WHERE path=?1",
         )
         .map_err(|error| error.to_string())?;
     for entry in walkdir::WalkDir::new(folder)
@@ -135,32 +142,37 @@ fn scan_folder(data_dir: &Path, folder: &Path, state: &ScanState) -> Result<(), 
                     row.get::<_, i64>(0)?,
                     row.get::<_, Option<i64>>(1)?,
                     row.get::<_, Option<i64>>(2)?,
-                    row.get::<_, bool>(3)?,
+                    row.get::<_, Option<String>>(3)?,
                     row.get::<_, bool>(4)?,
                 ))
             })
             .optional()
             .map_err(|e| e.to_string())?;
-        if let Some((id, _, _, _, _)) = existing {
-            seen_ids.insert(id);
+        if let Some((id, _, _, _, _)) = &existing {
+            seen_ids.insert(*id);
         }
-        let unchanged = existing.is_some_and(|(_, old_modified, old_size, _, missing)| {
-            !missing
-                && modified.is_some()
-                && old_modified == modified
-                && old_size == Some(metadata.len() as i64)
-        });
+        let identity = scanner::file_identity(entry.path(), &metadata);
+        let unchanged =
+            existing
+                .as_ref()
+                .is_some_and(|(_, old_modified, old_size, old_identity, missing)| {
+                    !*missing
+                        && modified.is_some()
+                        && *old_modified == modified
+                        && *old_size == Some(metadata.len() as i64)
+                        && (old_identity.is_none() || old_identity == &identity)
+                });
         if !unchanged {
             match library::scan_music_file(entry.path(), &artwork) {
-                Ok(song) => batch.push((song, scanner::file_identity(entry.path(), &metadata))),
+                Ok(song) => batch.push((song, identity)),
                 Err(error) => {
                     if let Ok(mut value) = state.error.lock() {
                         *value = format!("Skipped {path}: {error}");
                     }
                 }
             }
-        } else if existing.is_some_and(|(_, _, _, has_identity, _)| !has_identity) {
-            if let Some(identity) = scanner::file_identity(entry.path(), &metadata) {
+        } else if existing.is_some_and(|(_, _, _, old_identity, _)| old_identity.is_none()) {
+            if let Some(identity) = identity {
                 identities.push((path, identity));
             }
         }
@@ -208,16 +220,18 @@ fn scan_folder(data_dir: &Path, folder: &Path, state: &ScanState) -> Result<(), 
                     && policy.included(Path::new(&path))
                     && matches!(Path::new(&path).try_exists(), Ok(false))
                 {
-                    missing.push(id);
+                    missing.push((id, path));
                 }
             }
             missing
         };
-        for id in missing {
+        for (id, path) in missing {
             if state.cancel.load(Ordering::Acquire) {
                 return Ok(());
             }
-            db::reconcile_missing_song(&tx, id)?;
+            if matches!(Path::new(&path).try_exists(), Ok(false)) {
+                db::reconcile_missing_song(&tx, id)?;
+            }
         }
         // Serialize the final cancellation check with the commit decision.
         let _commit = state
