@@ -27,6 +27,10 @@ struct MetadataRecovery {
     path: String,
     before_version: String,
     cover_removed: bool,
+    #[serde(default)]
+    lyrics_removed: Option<bool>,
+    #[serde(default)]
+    preserve_lyrics: bool,
 }
 fn recovery_path(directory: &Path) -> std::path::PathBuf {
     directory.join("metadata-save-recovery.json")
@@ -83,26 +87,45 @@ fn recover_metadata_locked(conn: &rusqlite::Connection, directory: &Path) -> Res
             |row| row.get(0),
         )
         .map_err(|e| e.to_string())?;
-    if indexed
-        && path.is_file()
-        && orca_core::atomic_file::FileVersion::read(path)
-            .map_err(|e| e.to_string())?
-            .token()
-            != recovery.before_version
-    {
+    let changed = if indexed && path.is_file() {
+        let version = orca_core::atomic_file::FileVersion::read(path).map_err(|e| e.to_string())?;
+        recovery.before_version != version.token()
+            && recovery.before_version != version.legacy_token()
+    } else {
+        false
+    };
+    if changed {
         // Recover the file that actually committed, never a stale editor draft.
         let song = library::scan_music_file(path, &directory.join("artwork"))?;
-        let lyrics = song.lyrics.as_deref().unwrap_or_default();
-        db::save_edited_song(
-            conn,
-            &song,
-            lyrics,
-            lyrics.is_empty()
-                && (db::lyrics_suppressed(conn, &song.path)
-                    || db::get_lyrics(conn, &song.path)
-                        .is_some_and(|text| !text.trim().is_empty())),
-            recovery.cover_removed && song.artwork.is_none(),
-        )?;
+        let cover_removed = recovery.cover_removed && song.artwork.is_none();
+        let lyrics_removed = match recovery.lyrics_removed {
+            Some(removed) => Some(removed),
+            None if recovery.preserve_lyrics => None,
+            None => {
+                let indexed: Option<String> = conn
+                    .query_row(
+                        "SELECT lyrics FROM songs WHERE path=?1",
+                        [&song.path],
+                        |row| row.get(0),
+                    )
+                    .map_err(|e| e.to_string())?;
+                (indexed.as_deref().unwrap_or_default()
+                    != song.lyrics.as_deref().unwrap_or_default())
+                .then_some(song.lyrics.as_deref().unwrap_or_default().trim().is_empty())
+            }
+        };
+        if let Some(removed) = lyrics_removed {
+            let lyrics = song.lyrics.as_deref().unwrap_or_default();
+            db::save_edited_song(
+                conn,
+                &song,
+                lyrics,
+                removed && lyrics.is_empty(),
+                cover_removed,
+            )?;
+        } else {
+            db::save_retagged_song(conn, &song, cover_removed)?;
+        }
     }
     fs::remove_file(journal).map_err(|e| e.to_string())
 }
@@ -253,6 +276,8 @@ impl Backend {
             path: path.clone(),
             before_version: before_version.clone(),
             cover_removed: remove_cover,
+            lyrics_removed: Some(lyrics_removed),
+            preserve_lyrics: false,
         };
         orca_core::atomic_file::write(
             &journal,
@@ -296,7 +321,6 @@ impl Backend {
             .lock()
             .map_err(|_| "Metadata save lock unavailable")?;
         recover_metadata_locked(&self.conn, &self.data_dir)?;
-        let lyrics = self.saved_lyrics(path)?;
         let removed_cover = self
             .conn
             .query_row(
@@ -313,6 +337,8 @@ impl Backend {
                 path: path.into(),
                 before_version: before_version.into(),
                 cover_removed: removed_cover,
+                lyrics_removed: None,
+                preserve_lyrics: true,
             })
             .map_err(|e| e.to_string())?,
         )
@@ -329,13 +355,7 @@ impl Backend {
         }
         self.scan.revision.fetch_add(1, Ordering::Relaxed);
         let song = library::scan_music_file(Path::new(path), &self.data_dir.join("artwork"))?;
-        db::save_edited_song(
-            &self.conn,
-            &song,
-            &lyrics,
-            db::lyrics_suppressed(&self.conn, path),
-            removed_cover,
-        )?;
+        db::save_retagged_song(&self.conn, &song, removed_cover)?;
         fs::remove_file(journal).map_err(|e| e.to_string())
     }
 }

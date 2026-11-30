@@ -11,9 +11,19 @@ use std::{
 pub struct FileVersion {
     pub size: u64,
     pub modified: SystemTime,
+    identity: Option<String>,
+    change_stamp: Option<(i64, i64)>,
 }
 impl FileVersion {
     pub fn token(&self) -> String {
+        format!(
+            "{}:{:?}:{:?}",
+            self.legacy_token(),
+            self.identity,
+            self.change_stamp
+        )
+    }
+    pub fn legacy_token(&self) -> String {
         let modified = self
             .modified
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -36,8 +46,40 @@ impl FileVersion {
         Ok(Self {
             size: metadata.len(),
             modified: metadata.modified()?,
+            identity: crate::scanner::file_identity(path, &metadata),
+            change_stamp: change_stamp(path, &metadata),
         })
     }
+}
+
+#[cfg(unix)]
+fn change_stamp(_: &Path, metadata: &fs::Metadata) -> Option<(i64, i64)> {
+    use std::os::unix::fs::MetadataExt;
+    Some((metadata.ctime(), metadata.ctime_nsec()))
+}
+
+#[cfg(windows)]
+fn change_stamp(path: &Path, _: &fs::Metadata) -> Option<(i64, i64)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileBasicInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO,
+    };
+    let file = File::open(path).ok()?;
+    let mut info = FILE_BASIC_INFO::default();
+    let result = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileBasicInfo,
+            (&mut info as *mut FILE_BASIC_INFO).cast(),
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    (result != 0).then_some((info.ChangeTime, 0))
+}
+
+#[cfg(not(any(windows, unix)))]
+fn change_stamp(_: &Path, _: &fs::Metadata) -> Option<(i64, i64)> {
+    None
 }
 
 struct Temporary(PathBuf);

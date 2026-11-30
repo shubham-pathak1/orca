@@ -137,6 +137,23 @@ pub fn save_edited_song(
     lyrics_removed: bool,
     cover_removed: bool,
 ) -> Result<(), String> {
+    save_tagged_song(conn, song, Some((lyrics, lyrics_removed)), cover_removed)
+}
+
+pub fn save_retagged_song(
+    conn: &Connection,
+    song: &LocalSong,
+    cover_removed: bool,
+) -> Result<(), String> {
+    save_tagged_song(conn, song, None, cover_removed)
+}
+
+fn save_tagged_song(
+    conn: &Connection,
+    song: &LocalSong,
+    lyrics: Option<(&str, bool)>,
+    cover_removed: bool,
+) -> Result<(), String> {
     let path = Path::new(&song.path);
     let identity = path
         .metadata()
@@ -153,7 +170,9 @@ pub fn save_edited_song(
     if cover_removed {
         tx.execute("UPDATE songs SET artwork_url='DELETED',artwork_preview_url='DELETED',artwork_thumb_url='DELETED' WHERE path=?1", [&song.path]).map_err(|e| e.to_string())?;
     }
-    super::set_lyrics_with_suppression(&tx, &song.path, lyrics, lyrics_removed)?;
+    if let Some((lyrics, removed)) = lyrics {
+        super::set_lyrics_with_suppression(&tx, &song.path, lyrics, removed)?;
+    }
     tx.commit().map_err(|e| e.to_string())
 }
 

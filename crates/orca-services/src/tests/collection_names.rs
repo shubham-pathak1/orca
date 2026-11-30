@@ -124,6 +124,28 @@ fn collection_preflight_refuses_missing_and_read_only_sources_before_any_write()
 }
 
 #[test]
+fn collection_renames_keep_lyrics_and_refuse_stale_disk_tags() {
+    let fixture = Fixture::new();
+    let backend = fixture.backend();
+    let path = track(&backend, &fixture, 1, "Original");
+    let song = path.to_str().unwrap();
+    let sidecar = path.with_extension("lrc");
+    fs::write(&sidecar, "[00:00.00]Sidecar").unwrap();
+    backend.operation(r#"{"action":"collection-edit","kind":"albums","key":"Original","secondary":"Artist","name":"Renamed"}"#).unwrap();
+    fs::remove_file(sidecar).unwrap();
+    assert_eq!(backend.lyrics(song).unwrap(), "[00:01.00]Original lyrics");
+
+    let version = orca_core::atomic_file::FileVersion::read(&path)
+        .unwrap()
+        .token();
+    library::update_collection_name_checked(&path, "albums", "Renamed", "New on disk", &version)
+        .unwrap();
+    let before = fs::read(&path).unwrap();
+    assert!(backend.operation(r#"{"action":"collection-edit","kind":"albums","key":"Renamed","secondary":"Artist","name":"Stale edit"}"#).is_err());
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
 fn album_rename_replaces_stale_destination_artwork_with_original_artwork() {
     let fixture = Fixture::new();
     let backend = fixture.backend();

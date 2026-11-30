@@ -34,8 +34,19 @@ pub(super) fn rename(
         if metadata.permissions().readonly() {
             return Err("Collection edit stopped before saving: a music file is read-only".into());
         }
-        orca_core::library::scan_music_file(file, &backend.data_dir.join("artwork"))
+        let song = orca_core::library::scan_music_file(file, &backend.data_dir.join("artwork"))
             .map_err(|_| "Collection edit stopped before saving: a music file could not be read")?;
+        let matches = match kind {
+            "albums" => song.album == identity.key && song.album_artist == identity.secondary,
+            "genres" => song.genre.as_deref() == Some(identity.key.as_str()),
+            "artists" => {
+                orca_core::artist_credits::contains(&song.artist, &song.title, &identity.key)
+            }
+            _ => false,
+        };
+        if !matches {
+            return Err("Collection edit stopped before saving: a file no longer matches this collection. Rescan the library and try again.".into());
+        }
         if FileVersion::read(file).map_err(|e| e.to_string())?.token() != version {
             return Err("Collection edit stopped before saving: a music file changed. Reopen the collection before retrying.".into());
         }
