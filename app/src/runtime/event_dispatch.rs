@@ -374,8 +374,15 @@ pub(super) fn drain_events(
             } if generation == ui.dialogs().get_editor_generation()
                 && ui.dialogs().get_metadata_open()
                 && ui.dialogs().get_draft().path == target.as_str()
-                && (kind == crate::protocol::MetadataAssetKind::Cover
-                    || revision == ui.dialogs().get_editor_lyrics_revision()) =>
+                && revision
+                    == match kind {
+                        crate::protocol::MetadataAssetKind::Cover => {
+                            ui.dialogs().get_editor_cover_revision()
+                        }
+                        crate::protocol::MetadataAssetKind::Lyrics => {
+                            ui.dialogs().get_editor_lyrics_revision()
+                        }
+                    } =>
             {
                 let value = match result {
                     Ok(value) => value,

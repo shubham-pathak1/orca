@@ -501,6 +501,27 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     assert!(ui.dialogs().get_metadata_open());
     assert!(!ui.dialogs().get_editor_saving());
     assert_eq!(ui.dialogs().get_draft().lyrics, "Online lyrics");
+    let send_cover_pick = |revision, artwork: &str| {
+        events
+            .send(Event::MetadataAsset {
+                kind: MetadataAssetKind::Cover,
+                target: "same.flac".into(),
+                generation,
+                revision,
+                result: Ok(artwork.into()),
+            })
+            .unwrap();
+        event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    };
+    let old_pick = ui.dialogs().get_editor_cover_revision();
+    ui.dialogs()
+        .invoke_metadata_action("remove-cover".into(), "".into());
+    send_cover_pick(old_pick, "stale.png");
+    assert!(ui.dialogs().get_draft().remove_cover);
+    assert!(ui.dialogs().get_draft().cover_to_embed.is_empty());
+    send_cover_pick(ui.dialogs().get_editor_cover_revision(), "current.png");
+    assert!(!ui.dialogs().get_draft().remove_cover);
+    assert_eq!(ui.dialogs().get_draft().cover_to_embed, "current.png");
     assert_eq!(cache.borrow_mut().cached_cover(&[&path]).size(), before);
     ui.dialogs().set_metadata_open(false);
     ui.dialogs().set_editor_busy(false);

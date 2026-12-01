@@ -17,6 +17,12 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
     });
 }
 
+fn next_cover_revision(ui: &OrcaWindow) -> i32 {
+    let revision = ui.dialogs().get_editor_cover_revision().wrapping_add(1);
+    ui.dialogs().set_editor_cover_revision(revision);
+    revision
+}
+
 fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str, value: &str) {
     if ui.dialogs().get_editor_saving()
         || (ui.dialogs().get_editor_busy() && !matches!(action, "load" | "load-fetch-cover"))
@@ -69,6 +75,7 @@ fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str, value: &st
                 .into(),
             );
             let fetch = if action == "fetch-cover" {
+                next_cover_revision(ui);
                 OperationRequest::FetchCover(CoverFetch {
                     kind: CollectionKind::Albums,
                     key: format!("{}:{}", draft.album_artist, draft.album),
@@ -101,6 +108,7 @@ fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str, value: &st
             }
         }
         "remove-cover" => {
+            next_cover_revision(ui);
             let mut draft = draft;
             draft.remove_cover = true;
             draft.artwork = "".into();
@@ -117,7 +125,7 @@ fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str, value: &st
             let target = draft.path.to_string();
             let generation = ui.dialogs().get_editor_generation();
             let revision = if cover {
-                0
+                next_cover_revision(ui)
             } else {
                 let revision = ui.dialogs().get_editor_lyrics_revision().wrapping_add(1);
                 ui.dialogs().set_editor_lyrics_revision(revision);
