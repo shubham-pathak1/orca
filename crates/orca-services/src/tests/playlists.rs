@@ -6,6 +6,14 @@ fn playlist_exports_keep_missing_paths_and_stale_edits_fail() {
     let f = Fixture::new();
     let b = f.backend();
     seed(&b);
+    for (song_id, name) in [(1, "first.wav"), (2, "two.wav"), (3, "three.wav")] {
+        b.conn
+            .execute(
+                "UPDATE songs SET path=?1 WHERE id=?2",
+                params![f.0.join(name).to_str().unwrap(), song_id],
+            )
+            .unwrap();
+    }
     let id = db::create_playlist(&b.conn, "Mix", None).unwrap();
     db::add_to_playlist(&b.conn, id, 1).unwrap();
     db::add_to_playlist(&b.conn, id, 2).unwrap();
@@ -21,9 +29,20 @@ fn playlist_exports_keep_missing_paths_and_stale_edits_fail() {
     let result: serde_json::Value =
         serde_json::from_str(&b.operation(&request.to_string()).unwrap()).unwrap();
     assert_eq!(result["exported"], 2);
-    let playlist = fs::read_to_string(file).unwrap();
+    let playlist = fs::read_to_string(&file).unwrap();
     assert!(playlist.contains("two.wav"));
     assert!(!playlist.contains("three.wav"));
+    let import = b
+        .execute(&operation_types::OperationRequest::ImportPlaylist {
+            file: file.to_string_lossy().into_owned(),
+        })
+        .unwrap();
+    match import {
+        operation_types::OperationResult::PlaylistImported(result) => {
+            assert_eq!((result.imported, result.unavailable), (2, 0))
+        }
+        _ => panic!("expected playlist import"),
+    }
     b.edit_playlist(PlaylistEdit::Delete { id }).unwrap();
     assert!(b
         .edit_playlist(PlaylistEdit::Rename {

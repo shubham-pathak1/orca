@@ -70,19 +70,36 @@ pub fn get_playlists(conn: &Connection) -> Result<Vec<Playlist>, String> {
 }
 
 pub fn add_to_playlist(conn: &Connection, playlist_id: i64, song_id: i64) -> Result<(), String> {
+    add_playlist_member(conn, playlist_id, song_id, false)
+}
+
+pub fn add_imported_playlist_member(
+    conn: &Connection,
+    playlist_id: i64,
+    song_id: i64,
+) -> Result<(), String> {
+    add_playlist_member(conn, playlist_id, song_id, true)
+}
+
+fn add_playlist_member(
+    conn: &Connection,
+    playlist_id: i64,
+    song_id: i64,
+    include_missing: bool,
+) -> Result<(), String> {
     let changed = conn.execute(
         "INSERT INTO playlist_songs (playlist_id, song_id, position)
          SELECT ?1, ?2, (SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlist_id=?1)
-         FROM active_songs WHERE id=?2
+         FROM songs WHERE id=?2 AND (library_visible=1 OR (?3 AND scan_missing=1))
          AND NOT EXISTS(SELECT 1 FROM playlist_songs WHERE playlist_id=?1 AND song_id=?2)",
-        params![playlist_id, song_id],
+        params![playlist_id, song_id, include_missing],
     )
     .map_err(|error| error.to_string())?;
     if changed == 0 {
         let visible: bool = conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM active_songs WHERE id=?1)",
-                [song_id],
+                "SELECT EXISTS(SELECT 1 FROM songs WHERE id=?1 AND (library_visible=1 OR (?2 AND scan_missing=1)))",
+                params![song_id, include_missing],
                 |row| row.get(0),
             )
             .map_err(|error| error.to_string())?;
@@ -150,8 +167,11 @@ pub fn get_song_path_index(conn: &Connection) -> Result<HashMap<String, i64>, St
     song_path_index(conn, "SELECT id, path FROM songs")
 }
 
-pub fn get_active_song_path_index(conn: &Connection) -> Result<HashMap<String, i64>, String> {
-    song_path_index(conn, "SELECT id, path FROM active_songs")
+pub fn get_playlist_import_path_index(conn: &Connection) -> Result<HashMap<String, i64>, String> {
+    song_path_index(
+        conn,
+        "SELECT id, path FROM songs WHERE library_visible=1 OR scan_missing=1",
+    )
 }
 
 fn song_path_index(conn: &Connection, sql: &str) -> Result<HashMap<String, i64>, String> {

@@ -58,7 +58,7 @@ pub(super) fn run(
                 let text = read_playlist(file)?;
                 let base = file.parent().unwrap_or(Path::new("."));
                 let mut paths = HashMap::new();
-                for (path, id) in db::get_active_song_path_index(&backend.conn)? {
+                for (path, id) in db::get_playlist_import_path_index(&backend.conn)? {
                     check_cancelled()?;
                     paths.insert(path_key(Path::new(&path)), id);
                 }
@@ -129,7 +129,7 @@ pub(super) fn run(
                 let playlist = db::create_playlist(&tx, &name, None)?;
                 for id in &ids {
                     check_cancelled()?;
-                    db::add_to_playlist(&tx, playlist, *id)?;
+                    db::add_imported_playlist_member(&tx, playlist, *id)?;
                 }
                 check_cancelled()?;
                 tx.commit().map_err(|e| e.to_string())?;
