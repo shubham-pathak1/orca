@@ -261,6 +261,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         root,
                         current,
                         adding,
+                        revision,
                     } => {
                         let root = std::path::Path::new(&root)
                             .canonicalize()
@@ -292,6 +293,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                                 current,
                                 adding,
                                 open: true,
+                                revision,
                                 nodes,
                             });
                         }
@@ -304,7 +306,12 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         }
                         reconcile = true;
                     }
-                    Request::SetFolderRule { root, path, mode } => {
+                    Request::SetFolderRule {
+                        root,
+                        path,
+                        mode,
+                        revision,
+                    } => {
                         backend.set_folder_rule(&path, &mode)?;
                         requeue_interrupted_scan(&mut active_scan, &mut pending_scans);
                         if !pending_scans.contains(&root) {
@@ -328,6 +335,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             current,
                             adding: false,
                             open: false,
+                            revision,
                             nodes,
                         });
                     }

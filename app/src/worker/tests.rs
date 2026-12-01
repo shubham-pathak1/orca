@@ -156,6 +156,7 @@ fn folder_review_defers_first_scan_and_persists_rules_before_registration() {
             root: root.clone(),
             current: root.clone(),
             adding: true,
+            revision: 1,
         })
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -202,6 +203,7 @@ fn folder_review_defers_first_scan_and_persists_rules_before_registration() {
             root: root.clone(),
             current: root,
             adding: false,
+            revision: 2,
         })
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);

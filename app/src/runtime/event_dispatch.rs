@@ -204,8 +204,12 @@ pub(super) fn drain_events(
                 current,
                 adding,
                 open,
+                revision,
                 nodes,
             } => {
+                if revision != ui.dialogs().get_folder_preview_revision() {
+                    continue;
+                }
                 if !open && !ui.dialogs().get_folder_dialog() {
                     continue;
                 }

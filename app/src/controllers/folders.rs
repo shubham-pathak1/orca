@@ -4,6 +4,12 @@ use orca_services::FolderNode;
 use slint::{ComponentHandle, Model, VecModel};
 use std::{path::Path, rc::Rc, sync::mpsc::Sender};
 
+fn next_preview_revision(ui: &OrcaWindow) -> i32 {
+    let revision = ui.dialogs().get_folder_preview_revision().wrapping_add(1);
+    ui.dialogs().set_folder_preview_revision(revision);
+    revision
+}
+
 pub(crate) fn drafts(state: &crate::DialogState) -> Vec<FolderRuleDraft> {
     let model = state.get_folder_rules();
     (0..model.row_count())
@@ -37,12 +43,17 @@ pub(crate) fn choices(nodes: Vec<FolderNode>, rules: &[FolderRuleDraft]) -> Vec<
 pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
     {
         let tx = tx.clone();
+        let weak = ui.as_weak();
         ui.library().on_folder_action(move |action, folder| {
             let request = if action == "manage" {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
                 Request::FolderPreview {
                     root: folder.to_string(),
                     current: folder.to_string(),
                     adding: false,
+                    revision: next_preview_revision(&ui),
                 }
             } else if action == "rescan" {
                 Request::Folder(folder.into())
@@ -58,8 +69,13 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
     }
     {
         let tx = tx.clone();
+        let weak = ui.as_weak();
         ui.library().on_add_folder(move || {
             let tx = tx.clone();
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let revision = next_preview_revision(&ui);
             std::thread::spawn(move || {
                 if let Some(path) = rfd::FileDialog::new().pick_folder() {
                     let root = path.to_string_lossy().into_owned();
@@ -67,6 +83,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                         current: root.clone(),
                         root,
                         adding: true,
+                        revision,
                     });
                 }
             });
@@ -83,7 +100,10 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
         let current = ui.dialogs().get_folder_current().to_string();
         let adding = ui.dialogs().get_folder_adding();
         match action.as_str() {
-            "cancel" => ui.dialogs().set_folder_dialog(false),
+            "cancel" => {
+                next_preview_revision(&ui);
+                ui.dialogs().set_folder_dialog(false);
+            }
             "finish" => {
                 if adding {
                     let rules = drafts(&ui.dialogs())
@@ -92,6 +112,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                         .collect();
                     let _ = tx.send(Request::AddFolder(root, rules));
                 }
+                next_preview_revision(&ui);
                 ui.dialogs().set_folder_dialog(false);
             }
             "open" if Path::new(path.as_str()).starts_with(&root) && path != current => {
@@ -99,6 +120,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                     root,
                     current: path.into(),
                     adding,
+                    revision: next_preview_revision(&ui),
                 });
             }
             "back" => {
@@ -113,6 +135,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                     root,
                     current,
                     adding,
+                    revision: next_preview_revision(&ui),
                 });
             }
             "rule" if matches!(mode.as_str(), "include" | "exclude" | "inherit") => {
@@ -150,6 +173,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                         root,
                         path: path.into(),
                         mode: mode.into(),
+                        revision: ui.dialogs().get_folder_preview_revision(),
                     });
                 }
             }

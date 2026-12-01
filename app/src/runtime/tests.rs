@@ -62,6 +62,45 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
         "deferred events must be delivered in order without loss"
     );
 
+    ui.dialogs().set_folder_preview_revision(2);
+    events
+        .send(Event::FolderChildren {
+            root: "C:/Music".into(),
+            current: "C:/Music".into(),
+            adding: true,
+            open: true,
+            revision: 1,
+            nodes: vec![],
+        })
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(
+        !ui.dialogs().get_folder_dialog(),
+        "a cancelled folder preview must not reopen the dialog"
+    );
+    ui.dialogs().set_folder_dialog(true);
+    ui.dialogs().set_folder_root("C:/Music".into());
+    ui.dialogs().set_folder_current("C:/Music/Newer".into());
+    ui.dialogs().set_folder_adding(true);
+    ui.dialogs().set_folder_preview_revision(3);
+    events
+        .send(Event::FolderChildren {
+            root: "C:/Music".into(),
+            current: "C:/Music/Older".into(),
+            adding: true,
+            open: true,
+            revision: 2,
+            nodes: vec![],
+        })
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert_eq!(
+        ui.dialogs().get_folder_current().as_str(),
+        "C:/Music/Newer",
+        "a late folder preview must not replace a newer navigation result"
+    );
+    ui.dialogs().set_folder_dialog(false);
+
     ui.player().set_output_device_id("saved-endpoint".into());
     events
         .send(Event::OutputDevices(Ok(vec![
