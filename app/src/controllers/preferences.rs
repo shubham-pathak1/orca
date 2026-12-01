@@ -332,16 +332,21 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>, timer: Rc<Timer>) {
             };
 
             if action == "browse" {
+                static FONT_REQUEST: std::sync::atomic::AtomicI32 =
+                    std::sync::atomic::AtomicI32::new(1);
+                let request = FONT_REQUEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                ui.preferences().set_font_request(request);
                 let tx = tx.clone();
                 std::thread::spawn(move || {
                     if let Some(path) = rfd::FileDialog::new()
                         .add_filter("Fonts", &["ttf", "otf", "ttc"])
                         .pick_file()
                     {
-                        let _ = tx.send(Request::Font(path.to_string_lossy().into()));
+                        let _ = tx.send(Request::Font(request, path.to_string_lossy().into()));
                     }
                 });
             } else if action == "system" || action == "preset" {
+                ui.preferences().set_font_request(0);
                 ui.preferences().set_font_family(
                     if action == "system" {
                         ""
@@ -352,6 +357,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>, timer: Rc<Timer>) {
                 );
                 ui.preferences().invoke_save_settings();
             } else if action == "custom" {
+                ui.preferences().set_font_request(0);
                 if !ui.preferences().get_font_path().is_empty()
                     && !ui.preferences().get_custom_font_family().is_empty()
                 {
@@ -360,6 +366,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>, timer: Rc<Timer>) {
                     ui.preferences().invoke_save_settings();
                 }
             } else if action == "remove" {
+                ui.preferences().set_font_request(0);
                 let was_custom = !ui.preferences().get_font_path().is_empty()
                     && ui.preferences().get_font_family()
                         == ui.preferences().get_custom_font_family();

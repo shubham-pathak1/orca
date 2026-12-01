@@ -553,9 +553,9 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     Request::RetryOutput if audio => {
                         backend.set_output_preference(&settings.output)?;
                     }
-                    Request::Font(font_path) => {
-                        let bytes = fs::read(&font_path).map_err(|e| e.to_string())?;
-                        let _ = events.send(Event::Font(font_path, bytes));
+                    Request::Font(request, font_path) => {
+                        let result = fs::read(&font_path).map_err(|e| e.to_string());
+                        let _ = events.send(Event::Font(request, font_path, result));
                     }
                     Request::Shutdown => shutdown = true,
                     _ => {}

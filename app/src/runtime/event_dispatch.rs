@@ -92,16 +92,21 @@ pub(super) fn drain_events(
                 }
                 Err(error) => ui.player().set_output_error(error.into()),
             },
-            Event::Font(path, bytes) => match register_font(bytes) {
-                Ok(family) => {
-                    ui.preferences()
-                        .set_custom_font_family(family.clone().into());
-                    ui.preferences().set_font_family(family.into());
-                    ui.preferences().set_font_path(path.into());
-                    ui.preferences().invoke_save_settings();
+            Event::Font(request, path, result)
+                if request != 0 && request == ui.preferences().get_font_request() =>
+            {
+                ui.preferences().set_font_request(0);
+                match result.and_then(register_font) {
+                    Ok(family) => {
+                        ui.preferences()
+                            .set_custom_font_family(family.clone().into());
+                        ui.preferences().set_font_family(family.into());
+                        ui.preferences().set_font_path(path.into());
+                        ui.preferences().invoke_save_settings();
+                    }
+                    Err(error) => ui.shell().set_error(error.into()),
                 }
-                Err(error) => ui.shell().set_error(error.into()),
-            },
+            }
             Event::Ready => ui.library().invoke_browse(),
             Event::LibraryChanged => ui.library().invoke_browse(),
             Event::LibraryScanned => {

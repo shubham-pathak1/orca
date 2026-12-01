@@ -55,7 +55,7 @@ pub enum Request {
     Settings(Settings),
     OutputDevices,
     RetryOutput,
-    Font(String),
+    Font(i32, String),
     Shutdown,
 }
 pub enum Event {
@@ -103,7 +103,7 @@ pub enum Event {
     Ready,
     LibraryChanged,
     LibraryScanned,
-    Font(String, Vec<u8>),
+    Font(i32, String, Result<Vec<u8>, String>),
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]

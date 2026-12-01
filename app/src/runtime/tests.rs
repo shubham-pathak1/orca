@@ -387,6 +387,18 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     ui.dialogs().set_metadata_open(false);
     ui.dialogs().set_editor_busy(false);
     ui.shell().set_error("".into());
+    ui.preferences().set_font_request(2);
+    events
+        .send(Event::Font(
+            1,
+            "obsolete.ttf".into(),
+            Err("obsolete font error".into()),
+        ))
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(ui.shell().get_error().is_empty());
+    assert_eq!(ui.preferences().get_font_request(), 2);
+    ui.preferences().set_font_request(0);
     // One runtime batch publishes ready cover pixels without rebuilding the catalog.
     *models.player.now.borrow_mut() = Track {
         path: "completion.flac".into(),
