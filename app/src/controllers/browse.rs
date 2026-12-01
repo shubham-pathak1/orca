@@ -107,6 +107,9 @@ pub(crate) fn install(
                     || old.key != query.key
                     || old.secondary != query.secondary
             });
+            if changed && ui.library().get_playlist_selection_mode() {
+                ui.library().invoke_playlist_selection("cancel".into(), 0);
+            }
             if detail_changed && view == "settings" {
                 let _ = service.tx.send(Request::OutputDevices);
             }

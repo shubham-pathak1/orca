@@ -19,16 +19,20 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
     let drag_base = Rc::new(RefCell::new(HashSet::<i32>::new()));
     let range_token = Rc::new(Cell::new(0_i32));
     let pending_range = Rc::new(RefCell::new(PendingRange::None));
+    let selection_owner = Rc::new(RefCell::new(None::<slint::SharedString>));
     {
         let selected = selected.clone();
         let pending_range = pending_range.clone();
+        let selection_owner = selection_owner.clone();
         let weak = ui.as_weak();
         ui.library().on_playlist_range_loaded(move |token, ids| {
             let Some(ui) = weak.upgrade() else { return };
             let mut pending = pending_range.borrow_mut();
-            if pending
-                .as_ref()
-                .is_none_or(|(current, _)| *current != token)
+            if ui.shell().get_view() != "playlists"
+                || selection_owner.borrow().as_ref() != Some(&ui.library().get_detail_key())
+                || pending
+                    .as_ref()
+                    .is_none_or(|(current, _)| *current != token)
             {
                 return;
             }
@@ -78,6 +82,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                     drag_base.borrow_mut().clear();
                     selection_anchor.set(None);
                     ui.library().set_playlist_selection_count(0);
+                    *selection_owner.borrow_mut() = Some(ui.library().get_detail_key());
                     ui.library().set_playlist_selection_mode(true);
                 }
                 "toggle" if ui.library().get_playlist_selection_mode() && song_id > 0 => {
@@ -145,7 +150,10 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                 }
                 "remove"
                     if ui.library().get_playlist_selection_mode()
-                        && !ui.library().get_playlist_selection_pending() =>
+                        && !ui.library().get_playlist_selection_pending()
+                        && ui.shell().get_view() == "playlists"
+                        && selection_owner.borrow().as_ref()
+                            == Some(&ui.library().get_detail_key()) =>
                 {
                     let song_ids: Vec<i64> =
                         selected.borrow().iter().map(|id| *id as i64).collect();
@@ -166,8 +174,10 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                     selection_anchor.set(None);
                     ui.library().set_playlist_selection_count(0);
                     ui.library().set_playlist_selection_mode(false);
+                    selection_owner.borrow_mut().take();
                 }
                 "cancel" => {
+                    selection_owner.borrow_mut().take();
                     selected.borrow_mut().clear();
                     drag_base.borrow_mut().clear();
                     selection_anchor.set(None);

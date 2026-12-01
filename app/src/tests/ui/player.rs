@@ -123,6 +123,9 @@ pub(super) fn verify(case: &mut UiCase) {
         button: PointerEventButton::Left,
     });
     assert_eq!(ui.library().get_playlist_selection_count(), 2);
+    ui.library().set_detail_key("8".into());
+    ui.library().invoke_playlist_selection("remove".into(), 0);
+    assert!(playlist_rx.try_recv().is_err());
     ui.library().invoke_playlist_selection("cancel".into(), 0);
     ui.library().set_detail_key("liked".into());
     ui.library().set_detail_title("Liked Songs".into());
