@@ -520,14 +520,19 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     }
                     Request::Settings(value) => {
                         if audio && settings.output != value.output {
-                            backend.set_output_preference(&value.output)?;
+                            if let Err(error) = backend.set_output_preference(&value.output) {
+                                let _ = events.send(Event::Error(error));
+                            }
                         }
                         if audio && settings.replaygain != value.replaygain {
-                            backend
-                                .playback_command(PlaybackCommand::ReplayGain(value.replaygain))?;
+                            if let Err(error) = backend
+                                .playback_command(PlaybackCommand::ReplayGain(value.replaygain))
+                            {
+                                let _ = events.send(Event::Error(error));
+                            }
                         }
                         if settings.gapless && !value.gapless {
-                            cancel_preload(
+                            if let Err(error) = cancel_preload(
                                 &mut playback.preloaded,
                                 &mut playback.planned_navigation,
                                 || {
@@ -537,7 +542,9 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                                         Ok(())
                                     }
                                 },
-                            )?;
+                            ) {
+                                let _ = events.send(Event::Error(error));
+                            }
                         }
                         settings = value;
                         auto_artwork.store(settings.auto_artwork, Ordering::Relaxed);
