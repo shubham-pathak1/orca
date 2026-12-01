@@ -1,7 +1,8 @@
 //! Exercise real UI completion handlers with an isolated service event stream.
 use super::*;
 use crate::protocol::{
-    Event, MetadataAssetKind, OperationError, OperationRequest, OperationResult, Request,
+    Event, MetadataAssetKind, MetadataRequest, OperationError, OperationRequest, OperationResult,
+    Request,
 };
 use orca_services::operation_types::{LyricsResult, LyricsStatus};
 use orca_services::types::Track;
@@ -465,6 +466,42 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     assert!(ui.dialogs().get_draft().lyrics.is_empty());
 
     finish_fetch(start_fetch());
+    assert_eq!(ui.dialogs().get_draft().lyrics, "Online lyrics");
+
+    let previous_generation = ui.dialogs().get_editor_generation();
+    ui.dialogs()
+        .invoke_metadata_action("save".into(), "".into());
+    let Request::Metadata(MetadataRequest::Save { edit, generation }) =
+        editor_requests.try_recv().unwrap()
+    else {
+        panic!("expected a metadata save");
+    };
+    assert_eq!(edit.fields.lyrics.as_deref(), Some("Online lyrics"));
+    assert!(ui.dialogs().get_editor_saving());
+    assert_ne!(previous_generation, generation);
+    events
+        .send(Event::MetadataAsset(
+            MetadataAssetKind::Lyrics,
+            "same.flac".into(),
+            "Late import".into(),
+            previous_generation,
+        ))
+        .unwrap();
+    events
+        .send(Event::MetadataFailed(
+            previous_generation,
+            "Late picker failure".into(),
+        ))
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(ui.dialogs().get_editor_saving());
+    assert_eq!(ui.dialogs().get_draft().lyrics, "Online lyrics");
+    events
+        .send(Event::MetadataFailed(generation, "Save failed".into()))
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(ui.dialogs().get_metadata_open());
+    assert!(!ui.dialogs().get_editor_saving());
     assert_eq!(ui.dialogs().get_draft().lyrics, "Online lyrics");
     assert_eq!(cache.borrow_mut().cached_cover(&[&path]).size(), before);
     ui.dialogs().set_metadata_open(false);

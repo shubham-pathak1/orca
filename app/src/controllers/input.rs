@@ -235,6 +235,9 @@ pub(crate) fn install_keyboard(ui: &OrcaWindow, tx: std::sync::mpsc::Sender<Requ
             if ui.dialogs().get_audio_info_open() {
                 ui.dialogs().set_audio_info_open(false);
             } else if ui.dialogs().get_metadata_open() {
+                if ui.dialogs().get_editor_saving() {
+                    return true;
+                }
                 ui.dialogs().set_metadata_open(false);
             } else if ui.dialogs().get_collection_dialog() {
                 ui.dialogs().set_collection_dialog(false);

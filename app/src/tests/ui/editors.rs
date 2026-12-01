@@ -1,5 +1,51 @@
 use super::*;
 
+#[test]
+fn metadata_editor_is_read_only_during_save() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(OffscreenPlatform(window.clone()))).unwrap();
+    let ui = OrcaWindow::new().unwrap();
+    let (tx, requests) = std::sync::mpsc::channel();
+    controllers::editor::install(&ui, tx.clone());
+    install_keyboard(&ui, tx);
+    ui.dialogs().set_draft(MetadataDraft {
+        path: "fixture.flac".into(),
+        title: "Song".into(),
+        artist: "Artist".into(),
+        album: "Album".into(),
+        album_artist: "Artist".into(),
+        ..Default::default()
+    });
+    window.set_size(slint::PhysicalSize::new(1280, 820));
+    ui.dialogs().set_metadata_open(true);
+    ui.show().unwrap();
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 1280 * 820];
+    window.draw_if_needed(|renderer| {
+        renderer.render(&mut pixels, 1280);
+    });
+    let type_text = |text: slint::SharedString| {
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    type_text("A".into());
+    let title = ui.dialogs().get_draft().title;
+    assert!(title.contains('A'));
+    ui.dialogs()
+        .invoke_metadata_action("save".into(), "".into());
+    assert!(matches!(requests.try_recv().unwrap(), Request::Metadata(_)));
+    assert!(ui.dialogs().get_editor_saving());
+    type_text("B".into());
+    assert_eq!(ui.dialogs().get_draft().title, title);
+    assert!(ui
+        .shell()
+        .invoke_keyboard(slint::platform::Key::Escape.into(), false));
+    assert!(ui.dialogs().get_metadata_open());
+    ui.dialogs().set_editor_busy(false);
+    type_text("C".into());
+    assert!(ui.dialogs().get_draft().title.contains('C'));
+    ui.hide().unwrap();
+}
+
 pub(super) fn verify(case: &mut UiCase) {
     let ui = &case.ui;
     let window = &case.window;

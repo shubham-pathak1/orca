@@ -306,6 +306,7 @@ component Field inherits VerticalLayout {
     }
     input:=LineEdit {
         accessible-label: root.label;
+        read-only: DialogState.editor-saving;
         changed has-focus=>{
             AppState.text-input-focused=self.has-focus;
         }
@@ -462,6 +463,7 @@ export component MetadataEditor inherits Rectangle {
                             label: "Close";
                             dialog-control: true;
                             icon: Icons.close;
+                            enabled: !DialogState.editor-saving;
                             clicked=>{
                                 DialogState.metadata-open=false;
                             }
@@ -581,6 +583,7 @@ export component MetadataEditor inherits Rectangle {
                             }
                             ComboBox {
                                 model: ["Unspecified","Clean","Explicit"];
+                                enabled: !DialogState.editor-saving;
                                 current-index: DialogState.draft.advisory;
                                 selected(value)=>{
                                     DialogState.draft.advisory=self.current-index;
@@ -609,6 +612,7 @@ export component MetadataEditor inherits Rectangle {
                         TextButton {
                             dialog-control: true;
                             text: "Import .lrc";
+                            enabled: !DialogState.editor-busy;
                             clicked=>{
                                 DialogState.metadata-action("pick-lyrics","");
                             }
@@ -616,6 +620,7 @@ export component MetadataEditor inherits Rectangle {
                     }
                     TextEdit {
                         accessible-label: "Lyrics";
+                        read-only: DialogState.editor-saving;
                         edited => { DialogState.editor-lyrics-edited = true; }
                         changed has-focus=>{
                             AppState.text-input-focused=self.has-focus;
@@ -636,13 +641,14 @@ export component MetadataEditor inherits Rectangle {
                 TextButton {
                     dialog-control: true;
                     text: "Cancel";
+                    enabled: !DialogState.editor-saving;
                     clicked=>{
                         DialogState.metadata-open=false;
                     }
                 }
                 TextButton {
                     dialog-control: true;
-                    text: DialogState.editor-busy && DialogState.editor-operation == "save" ? "Saving…" : "Save metadata";
+                    text: DialogState.editor-saving ? "Saving…" : "Save metadata";
                     primary: true;
                     enabled: !DialogState.editor-busy;
                     clicked=>{

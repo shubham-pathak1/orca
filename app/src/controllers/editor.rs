@@ -18,19 +18,25 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
 }
 
 fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str, value: &str) {
-    if ui.dialogs().get_editor_busy() && !matches!(action, "load" | "load-fetch-cover") {
+    if ui.dialogs().get_editor_saving()
+        || (ui.dialogs().get_editor_busy() && !matches!(action, "load" | "load-fetch-cover"))
+    {
         return;
     }
     let draft = ui.dialogs().get_draft();
     match action {
         "save" => match metadata::edit(&draft) {
             Ok(value) => {
+                // The save owns this draft. Earlier picker completions cannot change it.
+                let generation = ui.dialogs().get_editor_generation().wrapping_add(1);
+                ui.dialogs().set_editor_generation(generation);
                 ui.dialogs().set_editor_busy(true);
                 ui.dialogs().set_editor_operation("save".into());
+                ui.dialogs().set_editor_status("".into());
                 if tx
                     .send(Request::Metadata(MetadataRequest::Save {
                         edit: Box::new(value),
-                        generation: ui.dialogs().get_editor_generation(),
+                        generation,
                     }))
                     .is_err()
                 {
