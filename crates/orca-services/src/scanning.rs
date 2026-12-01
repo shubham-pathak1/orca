@@ -164,7 +164,12 @@ fn scan_folder(data_dir: &Path, folder: &Path, state: &ScanState) -> Result<(), 
                 });
         if !unchanged {
             match library::scan_music_file(entry.path(), &artwork) {
-                Ok(song) => batch.push((song, identity)),
+                Ok(song)
+                    if song.modified_at == modified && song.file_size == Some(metadata.len()) =>
+                {
+                    batch.push((song, identity));
+                }
+                Ok(_) => {}
                 Err(error) => {
                     if let Ok(mut value) = state.error.lock() {
                         *value = format!("Skipped {path}: {error}");

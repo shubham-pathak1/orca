@@ -24,6 +24,18 @@ pub fn save_scanned_songs(
         .map_err(|error| error.to_string())?;
     let mut renamed = Vec::new();
     for (song, identity) in songs {
+        if let Some((modified, size)) = song.modified_at.zip(song.file_size) {
+            let path = Path::new(&song.path);
+            let current = path.metadata().ok().is_some_and(|metadata| {
+                metadata.len() == size
+                    && crate::scanner::modification_time(&metadata) == Some(modified)
+                    && (identity.is_none()
+                        || crate::scanner::file_identity(path, &metadata) == *identity)
+            });
+            if !current {
+                continue;
+            }
+        }
         #[cfg(windows)]
         if let Some(id) = adopt_normalized_song_path(&tx, song)? {
             renamed.push(id);
@@ -489,6 +501,29 @@ mod tests {
             "album_artist": "Artist", "album": "Album", "duration": 1000
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_buffered_scan_cannot_overwrite_newer_file_metadata() {
+        let fixture = Fixture::new();
+        let conn = fixture.connection.as_ref().unwrap();
+        let path = fixture.directory.join("scan.wav");
+        std::fs::write(&path, b"first").unwrap();
+        let mut old = song(path.to_str().unwrap());
+        let metadata = path.metadata().unwrap();
+        old.modified_at = crate::scanner::modification_time(&metadata);
+        old.file_size = Some(metadata.len());
+        save_scanned_songs(conn, &[(old.clone(), None)], &[]).unwrap();
+
+        std::fs::write(&path, b"longer edit").unwrap();
+        let mut edit = old.clone();
+        edit.title = "Edited title".into();
+        let metadata = path.metadata().unwrap();
+        edit.modified_at = crate::scanner::modification_time(&metadata);
+        edit.file_size = Some(metadata.len());
+        save_retagged_song(conn, &edit, false).unwrap();
+        save_scanned_songs(conn, &[(old, None)], &[]).unwrap();
+        assert_eq!(get_all_songs(conn).unwrap()[0].title, "Edited title");
     }
 
     #[test]
