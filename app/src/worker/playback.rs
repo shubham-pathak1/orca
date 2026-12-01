@@ -112,10 +112,7 @@ impl PlaybackState {
         {
             self.requested.clear();
             if let Some(previous) = self.pending_session.take() {
-                let (shuffle, repeat) = (self.navigation.shuffle, self.navigation.repeat);
                 self.navigation = previous.navigation;
-                self.navigation.shuffle = shuffle;
-                self.navigation.repeat = repeat;
             }
             if !snapshot.path.is_empty() {
                 self.navigation
@@ -242,12 +239,11 @@ impl PlaybackState {
                     }
                 })?;
                 for target in targets {
-                    if self.navigation.manual.len() >= crate::navigation::MANUAL_QUEUE_CAPACITY {
+                    if !self.can_add_queue_entry(&target) {
                         break;
                     }
                     if target != self.path && !self.navigation.manual.contains(&target) {
-                        self.restore_queue_entry(backend, &target)?;
-                        self.navigation.manual.push(target);
+                        self.add_queue_entry(backend, target)?;
                     }
                 }
             }
@@ -279,7 +275,8 @@ impl PlaybackState {
                         Ok(())
                     }
                 })?;
-                self.navigation.shuffle = !self.navigation.shuffle;
+                let shuffle = !self.navigation.shuffle;
+                self.edit_queues(|navigation, _| navigation.shuffle = shuffle);
                 let _ = events.send(Event::Modes(
                     self.navigation.shuffle,
                     self.navigation.repeat,
@@ -293,7 +290,8 @@ impl PlaybackState {
                         Ok(())
                     }
                 })?;
-                self.navigation.repeat = (self.navigation.repeat + 1) % 3;
+                let repeat = (self.navigation.repeat + 1) % 3;
+                self.edit_queues(|navigation, _| navigation.repeat = repeat);
                 let _ = events.send(Event::Modes(
                     self.navigation.shuffle,
                     self.navigation.repeat,
@@ -350,27 +348,27 @@ impl PlaybackState {
         }
         match action {
             QueueAction::Add(source) => {
-                if !self.navigation.manual.contains(&source)
-                    && self.navigation.manual.len() >= crate::navigation::MANUAL_QUEUE_CAPACITY
-                {
+                if !self.can_add_queue_entry(&source) {
                     return Err("Queue is full (20 songs)".into());
                 }
-                self.restore_queue_entry(backend, &source)?;
-                self.navigation.manual.retain(|p| p != &source);
-                self.navigation.manual.push(source);
+                self.add_queue_entry(backend, source)?;
             }
             QueueAction::Remove(source) => {
-                self.navigation
-                    .remove_compact(&self.path, &source, backend.id_for_path(&source)?)
+                let id = backend.id_for_path(&source)?;
+                self.edit_queues(|navigation, current| {
+                    navigation.remove_compact(current, &source, id)
+                });
             }
-            QueueAction::Clear => self.navigation.clear_compact(&self.path),
-            QueueAction::Move { source, target } => self.navigation.reorder_compact(
-                &self.path,
-                &source,
-                &target,
-                |id| backend.path_for_id(id).ok().flatten(),
-                |path| backend.id_for_path(path).ok().flatten(),
-            ),
+            QueueAction::Clear => self.edit_queues(Navigation::clear_compact),
+            QueueAction::Move { source, target } => self.edit_queues(|navigation, current| {
+                navigation.reorder_compact(
+                    current,
+                    &source,
+                    &target,
+                    |id| backend.path_for_id(id).ok().flatten(),
+                    |path| backend.id_for_path(path).ok().flatten(),
+                )
+            }),
             QueueAction::Play(source) if audio => {
                 let planned = self.navigation.clone();
                 let was_manual = planned.manual.contains(&source);
@@ -388,11 +386,35 @@ impl PlaybackState {
         Ok(())
     }
 
-    fn restore_queue_entry(&mut self, backend: &Backend, path: &str) -> Result<(), String> {
-        if let Some(id) = backend.id_for_path(path)? {
-            self.navigation.removed_ids.remove(&id);
-        }
-        self.navigation.removed.remove(path);
+    fn add_queue_entry(&mut self, backend: &Backend, path: String) -> Result<(), String> {
+        let id = backend.id_for_path(&path)?;
+        self.edit_queues(|navigation, _| {
+            if let Some(id) = id {
+                navigation.removed_ids.remove(&id);
+            }
+            navigation.removed.remove(&path);
+            navigation.manual.retain(|entry| entry != &path);
+            navigation.manual.push(path.clone());
+        });
         Ok(())
+    }
+
+    fn can_add_queue_entry(&self, path: &str) -> bool {
+        let has_room = |navigation: &Navigation| {
+            navigation.manual.len() < crate::navigation::MANUAL_QUEUE_CAPACITY
+                || navigation.manual.iter().any(|entry| entry == path)
+        };
+        has_room(&self.navigation)
+            && self
+                .pending_session
+                .as_ref()
+                .is_none_or(|pending| has_room(&pending.navigation))
+    }
+
+    fn edit_queues(&mut self, mut edit: impl FnMut(&mut Navigation, &str)) {
+        edit(&mut self.navigation, &self.path);
+        if let Some(previous) = &mut self.pending_session {
+            edit(&mut previous.navigation, &previous.path);
+        }
     }
 }

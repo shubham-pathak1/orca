@@ -452,6 +452,43 @@ fn session_checkpoint_pairs_the_audible_track_with_its_queue() {
 }
 
 #[test]
+fn failed_track_change_keeps_queue_edits_made_after_it_was_requested() {
+    let directory =
+        std::env::temp_dir().join(format!("orca-queue-rollback-{}", std::process::id()));
+    let backend = new_backend(directory.to_str().unwrap(), false).unwrap();
+    let mut playback = state::PlaybackState {
+        path: "first".into(),
+        ..Default::default()
+    };
+    playback
+        .navigation
+        .context(vec!["first".into(), "old next".into()], "first");
+    let mut plan = Navigation::default();
+    plan.context(vec!["missing".into()], "missing");
+    playback
+        .submit_play(plan, "missing".into(), |_| Ok(()))
+        .unwrap();
+    playback
+        .queue(
+            &backend,
+            false,
+            crate::protocol::QueueAction::Add("manual".into()),
+        )
+        .unwrap();
+    let failed = Snapshot {
+        path: "first".into(),
+        playback_error: "playback:play: could not decode".into(),
+        playback_error_revision: 1,
+        ..Default::default()
+    };
+    playback.collect_errors(&failed, |_| None);
+    assert_eq!(playback.navigation.order, ["first", "old next"]);
+    assert_eq!(playback.navigation.manual, ["manual"]);
+    drop(backend);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn cancelling_gapless_discards_old_plan_only_after_audio_accepts_it() {
     let mut preloaded = "old-next".to_string();
     let mut planned = Some(Navigation::default());
