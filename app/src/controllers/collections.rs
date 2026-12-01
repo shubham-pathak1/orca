@@ -153,6 +153,7 @@ fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str) {
                 .unwrap_or_default()
                 .as_nanos()
                 .to_string());
+            request["cover_revision"] = json!(0);
             ui.dialogs()
                 .set_collection_kind(request["kind"].as_str().unwrap_or("").into());
             ui.dialogs().set_collection_name(if from_menu {
@@ -203,6 +204,12 @@ fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str) {
             }
         }
         "remove-cover" => {
+            if staged {
+                request["cover_revision"] = json!(request["cover_revision"]
+                    .as_i64()
+                    .unwrap_or_default()
+                    .wrapping_add(1));
+            }
             request["cover"] = json!("");
             if staged {
                 ui.dialogs()
@@ -218,6 +225,14 @@ fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str) {
             }
         }
         "cover" => {
+            if staged {
+                request["cover_revision"] = json!(request["cover_revision"]
+                    .as_i64()
+                    .unwrap_or_default()
+                    .wrapping_add(1));
+                ui.dialogs()
+                    .set_collection_request(request.to_string().into());
+            }
             let tx = tx.clone();
             std::thread::spawn(move || {
                 if let Some(file) = rfd::FileDialog::new()
@@ -312,7 +327,7 @@ pub(crate) fn stage_collection_draft(ui: &OrcaWindow, draft: &serde_json::Value)
     }
     let current = serde_json::from_str::<serde_json::Value>(&ui.dialogs().get_collection_request())
         .unwrap_or_default();
-    if ["kind", "key", "secondary", "draft_id"]
+    if ["kind", "key", "secondary", "draft_id", "cover_revision"]
         .iter()
         .any(|field| current[*field] != draft[*field])
     {

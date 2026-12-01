@@ -660,6 +660,22 @@ pub(super) fn verify(case: &mut UiCase) {
     ui.preferences().set_scale(1.0);
     staged["draft_id"] = serde_json::json!("old-editor");
     assert!(!stage_collection_draft(ui, &staged));
+    let current = serde_json::json!({
+        "action":"collection-edit", "kind":"artists", "key":"Artist",
+        "secondary":"", "draft_id":"1", "cover":"", "cover_revision":2
+    });
+    let stale_cover = serde_json::json!({
+        "action":"collection-edit", "kind":"artists", "key":"Artist",
+        "secondary":"", "draft_id":"1", "cover":"late.png", "cover_revision":1
+    });
+    ui.dialogs()
+        .set_collection_request(current.to_string().into());
+    assert!(!stage_collection_draft(ui, &stale_cover));
+    let expected = current.to_string();
+    assert_eq!(
+        ui.dialogs().get_collection_request().as_str(),
+        expected.as_str()
+    );
     ui.dialogs().set_collection_dialog(false);
     assert!(!stage_collection_draft(ui, &original));
     ui.dialogs().set_metadata_open(true);
