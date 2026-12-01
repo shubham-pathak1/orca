@@ -143,6 +143,12 @@ pub(super) fn apply_operation_result(
             {
                 return false;
             }
+            if ui.dialogs().get_editor_lyrics_edited() {
+                ui.dialogs().set_editor_busy(false);
+                ui.dialogs()
+                    .set_editor_status("Kept your lyrics edits.".into());
+                return false;
+            }
             let current = ui.dialogs().get_draft();
             if fetch
                 .title

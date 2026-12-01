@@ -355,6 +355,7 @@ pub(super) fn drain_events(
                 if generation == ui.dialogs().get_editor_generation() =>
             {
                 ui.dialogs().set_draft(metadata::from_document(document));
+                ui.dialogs().set_editor_lyrics_edited(false);
                 ui.dialogs().set_metadata_open(true);
                 ui.dialogs().set_editor_busy(false);
                 ui.dialogs().set_editor_status("".into());
@@ -378,6 +379,7 @@ pub(super) fn drain_events(
                 } else {
                     draft.lyrics = value.into();
                     draft.lyrics_fingerprint = Default::default();
+                    ui.dialogs().set_editor_lyrics_edited(true);
                 }
                 ui.dialogs().set_draft(draft);
                 update_images = true;

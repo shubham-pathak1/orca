@@ -77,6 +77,7 @@ fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str, value: &st
                     collection_seed: String::new(),
                 })
             } else {
+                ui.dialogs().set_editor_lyrics_edited(false);
                 OperationRequest::FetchLyrics(LyricsFetch {
                     key: draft.path.to_string(),
                     title: Some(draft.title.to_string()),

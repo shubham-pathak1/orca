@@ -1,6 +1,9 @@
 //! Exercise real UI completion handlers with an isolated service event stream.
 use super::*;
-use crate::protocol::{Event, MetadataAssetKind, OperationError, OperationRequest};
+use crate::protocol::{
+    Event, MetadataAssetKind, OperationError, OperationRequest, OperationResult, Request,
+};
+use orca_services::operation_types::{LyricsResult, LyricsStatus};
 use orca_services::types::Track;
 use slint::{Model, VecModel};
 use std::sync::atomic::Ordering;
@@ -413,6 +416,56 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
         ui.dialogs().get_metadata_open() && ui.dialogs().get_editor_busy(),
         "stale and unrelated completions must preserve the current editor"
     );
+    ui.dialogs().set_editor_busy(false);
+    let (editor_tx, editor_requests) = std::sync::mpsc::channel();
+    crate::controllers::editor::install(ui, editor_tx);
+    let start_fetch = || {
+        ui.dialogs()
+            .invoke_metadata_action("fetch-lyrics".into(), "".into());
+        let Request::Operation(request @ OperationRequest::FetchLyrics(_)) =
+            editor_requests.try_recv().unwrap()
+        else {
+            panic!("expected a lyrics fetch")
+        };
+        request
+    };
+    let finish_fetch = |request| {
+        events
+            .send(Event::Operation(
+                request,
+                OperationResult::Lyrics(LyricsResult {
+                    path: "same.flac".into(),
+                    lyrics: Some("Online lyrics".into()),
+                    status: LyricsStatus::Ok,
+                }),
+            ))
+            .unwrap();
+        event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+        assert!(!ui.dialogs().get_editor_busy());
+    };
+    let request = start_fetch();
+    events
+        .send(Event::MetadataAsset(
+            MetadataAssetKind::Lyrics,
+            "same.flac".into(),
+            "Imported lyrics".into(),
+            2,
+        ))
+        .unwrap();
+    finish_fetch(request);
+    assert_eq!(ui.dialogs().get_draft().lyrics, "Imported lyrics");
+    assert_eq!(ui.dialogs().get_editor_status(), "Kept your lyrics edits.");
+
+    let request = start_fetch();
+    let mut draft = ui.dialogs().get_draft();
+    draft.lyrics = "".into();
+    ui.dialogs().set_draft(draft);
+    ui.dialogs().set_editor_lyrics_edited(true);
+    finish_fetch(request);
+    assert!(ui.dialogs().get_draft().lyrics.is_empty());
+
+    finish_fetch(start_fetch());
+    assert_eq!(ui.dialogs().get_draft().lyrics, "Online lyrics");
     assert_eq!(cache.borrow_mut().cached_cover(&[&path]).size(), before);
     ui.dialogs().set_metadata_open(false);
     ui.dialogs().set_editor_busy(false);

@@ -616,6 +616,7 @@ export component MetadataEditor inherits Rectangle {
                     }
                     TextEdit {
                         accessible-label: "Lyrics";
+                        edited => { DialogState.editor-lyrics-edited = true; }
                         changed has-focus=>{
                             AppState.text-input-focused=self.has-focus;
                         }
