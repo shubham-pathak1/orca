@@ -118,7 +118,6 @@ pub(super) fn apply_track(
         ..
     } = player.as_ref();
     let poll_service = &models.worker;
-    ui.lyrics().set_lyrics_refreshing(false);
     if *now.borrow() == track {
         return false;
     }
@@ -129,6 +128,7 @@ pub(super) fn apply_track(
         *now.borrow_mut() = track;
         return true;
     }
+    ui.lyrics().set_lyrics_refreshing(false);
     neighbors.borrow_mut().clear();
     ui.dialogs().set_playlist_picker_open(false);
     ui.dialogs().set_playlist_picker_loading(false);

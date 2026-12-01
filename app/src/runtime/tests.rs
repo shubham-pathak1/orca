@@ -319,6 +319,7 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
 
     let mut refreshed = playing;
     refreshed.album = "New album".into();
+    ui.lyrics().set_lyrics_refreshing(true);
     events.send(Event::Now(refreshed.clone())).unwrap();
     assert!(event_dispatch::drain_events(
         ui,
@@ -332,13 +333,21 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     assert_eq!(ui.lyrics().get_lyrics().row_count(), 1);
     assert_eq!(ui.lyrics().get_active_line(), 0);
     assert_eq!(ui.lyrics().get_lyrics_status(), "Loaded");
+    assert!(ui.lyrics().get_lyrics_refreshing());
     assert_eq!(cache.borrow_mut().cached_cover(&[&path]).size(), before);
     events.send(Event::Now(refreshed)).unwrap();
     assert!(
         !event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0)),
         "unchanged track metadata must not request another image update"
     );
+    assert!(ui.lyrics().get_lyrics_refreshing());
     let current_path = models.player.now.borrow().path.clone();
+    events
+        .send(Event::MetadataSaved(current_path.clone(), 1, false))
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(!ui.lyrics().get_lyrics_refreshing());
+    assert_eq!(ui.lyrics().get_lyrics().row_count(), 1);
     events
         .send(Event::MetadataSaved(current_path, 1, true))
         .unwrap();
@@ -346,6 +355,7 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     assert!(models.player.lines.borrow().is_empty());
     assert_eq!(ui.lyrics().get_lyrics().row_count(), 0);
     assert_eq!(ui.lyrics().get_active_line(), -1);
+    ui.lyrics().set_lyrics_refreshing(true);
     events
         .send(Event::Now(Track {
             path: "next.flac".into(),
@@ -355,6 +365,7 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
     assert!(models.player.lines.borrow().is_empty());
     assert_eq!(ui.lyrics().get_lyrics().row_count(), 0);
+    assert!(!ui.lyrics().get_lyrics_refreshing());
 
     let draft=crate::metadata::parse(r#"{"path":"same.flac","title":"Current","artist":"Artist","album":"Album","album_artist":"Artist","lyrics":"Current lyrics"}"#).unwrap();
     ui.dialogs().set_draft(draft);

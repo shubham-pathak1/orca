@@ -383,8 +383,12 @@ pub(super) fn drain_events(
                     ui.dialogs().set_editor_busy(false);
                     ui.dialogs().set_metadata_open(false);
                 }
-                if lyrics_changed && models.player.now.borrow().path == path {
-                    super::lyric_events::reset_after_edit(ui, models);
+                if models.player.now.borrow().path == path {
+                    // Saving metadata restarts the worker's lyrics lookup.
+                    ui.lyrics().set_lyrics_refreshing(false);
+                    if lyrics_changed {
+                        super::lyric_events::reset_after_edit(ui, models);
+                    }
                 }
                 ui.library().invoke_browse();
             }
