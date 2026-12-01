@@ -288,7 +288,23 @@ pub(super) fn spawn_background_workers(workers: BackgroundWorkers) -> Vec<thread
                     match new_backend(&directory.to_string_lossy(), false) {
                         Ok(value) => backend = Some(value),
                         Err(error) => {
-                            let _ = events.send(Event::Error(error));
+                            if network {
+                                eprintln!(
+                                    "Orca: lyrics worker could not open its backend: {error}"
+                                );
+                                if !stop.load(Ordering::Relaxed)
+                                    && revision == generation.load(Ordering::Relaxed)
+                                {
+                                    let _ = events.send(Event::Lyrics(
+                                        revision,
+                                        String::new(),
+                                        "Couldn't fetch lyrics. Please try again later.".into(),
+                                        refresh,
+                                    ));
+                                }
+                            } else {
+                                let _ = events.send(Event::Error(error));
+                            }
                             continue;
                         }
                     }
@@ -343,4 +359,50 @@ pub(super) fn spawn_background_workers(workers: BackgroundWorkers) -> Vec<thread
         }));
     }
     handles
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jobs::latest_channel;
+    use std::{fs, sync::mpsc};
+
+    #[test]
+    fn backend_open_failure_completes_lyrics_refresh() {
+        let path = std::env::temp_dir().join(format!("orca-lyrics-backend-{}", std::process::id()));
+        fs::write(&path, []).unwrap();
+        let (events, results) = mpsc::channel();
+        let (romanization, romanization_rx) = latest_channel();
+        let (_artwork, artwork_rx) = latest_channel();
+        let (_operations, operation_rx) = mpsc::channel();
+        let (analysis, analysis_rx) = latest_channel();
+        let (lyrics, lyrics_rx) = latest_channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let workers = spawn_background_workers(BackgroundWorkers {
+            romanization_generation: Default::default(),
+            romanization_rx,
+            bulk_cancel: Default::default(),
+            artwork_rx,
+            directory: path.clone(),
+            stop: stop.clone(),
+            events,
+            auto_artwork: Default::default(),
+            analysis_generation: Arc::new(AtomicU64::new(4)),
+            operation_rx,
+            analysis_rx,
+            lyrics_rx,
+        });
+        lyrics.submit((4, "song.flac".into(), true));
+        let result = results.recv_timeout(Duration::from_secs(3));
+        stop.store(true, Ordering::Relaxed);
+        romanization.wake();
+        analysis.wake();
+        lyrics.wake();
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        fs::remove_file(path).unwrap();
+        assert!(matches!(result, Ok(Event::Lyrics(4, text, status, true))
+            if text.is_empty() && status == "Couldn't fetch lyrics. Please try again later."));
+    }
 }
