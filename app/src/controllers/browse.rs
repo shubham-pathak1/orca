@@ -3,6 +3,7 @@ use crate::{artwork, models::CatalogModels, protocol::Request, worker::AppWorker
 use orca_services::types::Query;
 use slint::{ComponentHandle, Model, Timer, TimerMode};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::atomic::Ordering, time::Duration};
+pub(crate) type PageSearches = Rc<RefCell<HashMap<String, slint::SharedString>>>;
 pub(crate) fn query(ui: &OrcaWindow) -> (Query, String) {
     let view = ui.shell().get_view().to_string();
     (
@@ -48,9 +49,9 @@ pub(crate) fn install(
     catalog: Rc<CatalogModels>,
     cache: Rc<RefCell<artwork::ArtworkCache>>,
     browse: Rc<Timer>,
+    page_searches: PageSearches,
 ) {
     install_refresh(ui, service.clone());
-    let page_searches = Rc::new(RefCell::new(HashMap::<String, slint::SharedString>::new()));
     {
         let weak = ui.as_weak();
         let page_searches = page_searches.clone();

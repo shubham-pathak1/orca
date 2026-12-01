@@ -43,6 +43,7 @@ pub(crate) struct Desktop {
     fullscreen_origin: Cell<Option<WindowPlacement>>,
     settings: RefCell<Settings>,
     saved_view: RefCell<Option<SavedView>>,
+    page_searches: controllers::browse::PageSearches,
     global_hotkey: Cell<bool>,
     background_timer: Timer,
     background_media: RefCell<(Track, bool)>,
@@ -261,6 +262,7 @@ impl Desktop {
             fullscreen_origin: Cell::new(None),
             settings: RefCell::new(settings),
             saved_view: RefCell::new(None),
+            page_searches: Default::default(),
             global_hotkey: Cell::new(false),
             background_timer: Timer::default(),
             background_media: RefCell::new((Track::default(), false)),
@@ -362,6 +364,7 @@ impl Desktop {
             catalog.clone(),
             cache.clone(),
             browse.clone(),
+            self.page_searches.clone(),
         );
         controllers::player::install(&ui, worker.tx.clone(), player.clone());
         controllers::folders::install(&ui, worker.tx.clone());
@@ -611,7 +614,9 @@ mod tests {
             let slot = desktop.window.borrow();
             let ui = &slot.as_ref().unwrap().ui;
             ui.shell().set_tray_available(false);
-            ui.shell().set_view("albums".into());
+            ui.library().invoke_navigate_page("songs".into());
+            ui.library().set_search("test library".into());
+            ui.library().invoke_navigate_page("albums".into());
             ui.shell().set_settings_tab(5);
             ui.library().set_search("test album".into());
             ui.player().set_full_player(true);
@@ -662,5 +667,7 @@ mod tests {
             .invoke_keyboard(slint::platform::Key::F11.into(), false));
         assert!(!ui.window().is_fullscreen());
         assert_eq!(ui.window().size(), windowed_size);
+        ui.library().invoke_navigate_page("songs".into());
+        assert_eq!(ui.library().get_search(), "test library");
     }
 }

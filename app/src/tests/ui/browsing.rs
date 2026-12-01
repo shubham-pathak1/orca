@@ -855,7 +855,14 @@ pub(super) fn verify_controller(ui: &OrcaWindow) {
     let cache = Rc::new(RefCell::new(artwork::ArtworkCache::new(1024 * 1024)));
     let catalog = Rc::new(models::CatalogModels::new(worker.tx.clone(), cache.clone()));
     let timer = Rc::new(slint::Timer::default());
-    controllers::browse::install(ui, worker, catalog, cache, timer.clone());
+    controllers::browse::install(
+        ui,
+        worker,
+        catalog,
+        cache,
+        timer.clone(),
+        Default::default(),
+    );
 
     let pages = [
         ("songs", "bl"),
