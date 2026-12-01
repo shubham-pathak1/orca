@@ -152,7 +152,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
     pending_scans.extend(available_roots.iter().cloned());
     let mut checked_roots = Instant::now();
     let mut reconcile = true;
-    let mut source_mutation = false;
+    let mut pending_source_removals = 0usize;
     let mut window_open = true;
     let mut deferred_request = None;
     let _ = events.send(Event::Ready);
@@ -355,7 +355,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     }
                     Request::SourceChanged => {
                         reconcile = true;
-                        source_mutation = false;
+                        pending_source_removals = pending_source_removals.saturating_sub(1);
                     }
                     Request::CollectionDraft(value) => {
                         let _ = events.send(Event::CollectionDraft(value));
@@ -414,13 +414,10 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             if removing {
                                 backend.cancel_and_join_scan();
                                 requeue_interrupted_scan(&mut active_scan, &mut pending_scans);
-                                source_mutation = true;
+                                // A rejected enqueue also emits a completion.
+                                pending_source_removals += 1;
                             }
-                            if !operation_dispatch::enqueue(&operations, &events, request)
-                                && removing
-                            {
-                                source_mutation = false;
-                            }
+                            operation_dispatch::enqueue(&operations, &events, request);
                         }
                     }
                     Request::Metadata(request) => {
@@ -865,7 +862,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     }
                     initial_statistics = false;
                 }
-                if !snapshot.scanning && !source_mutation {
+                if !snapshot.scanning && pending_source_removals == 0 {
                     if finished_scan {
                         reconcile = true;
                     }
