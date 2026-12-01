@@ -98,6 +98,7 @@ pub enum Event {
     Context(Track),
     Playlists(Vec<Group>),
     PlaylistChoices(i64, Vec<Group>, Vec<i64>),
+    PlaylistFailed(String),
     PlaylistRangeLoaded(u64, i32, Vec<i32>),
     LikedStatus(i64, bool),
     Jump(u64, u32),

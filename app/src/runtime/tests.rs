@@ -228,6 +228,17 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     );
     ui.shell().set_error("".into());
     ui.player().set_playing(false);
+    ui.dialogs().set_playlist_dialog(true);
+    ui.dialogs().set_playlist_saving(true);
+    events
+        .send(Event::PlaylistFailed("playlist name already exists".into()))
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(ui.dialogs().get_playlist_dialog());
+    assert!(
+        !ui.dialogs().get_playlist_saving(),
+        "a failed playlist save must allow the user to correct and retry"
+    );
     let browses = Rc::new(Cell::new(0));
     let counter = browses.clone();
     ui.library()

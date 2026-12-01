@@ -498,7 +498,13 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             } => song_ids.clone(),
                             _ => Vec::new(),
                         };
-                        let action = backend.edit_playlist(edit)?;
+                        let action = match backend.edit_playlist(edit) {
+                            Ok(action) => action,
+                            Err(error) => {
+                                let _ = events.send(Event::PlaylistFailed(error));
+                                return Ok(());
+                            }
+                        };
                         if matches!(
                             action,
                             orca_services::types::PlaylistChange::Membership

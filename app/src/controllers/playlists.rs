@@ -239,6 +239,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                 }
                 "new-dialog" | "rename-dialog" => {
                     let rename = action == "rename-dialog";
+                    ui.dialogs().set_playlist_saving(false);
                     ui.dialogs()
                         .set_playlist_edit_action(if rename { "rename" } else { "create" }.into());
                     ui.dialogs().set_playlist_name(if rename {
@@ -258,6 +259,9 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                     }
                 }
                 "create" | "rename" => {
+                    if ui.dialogs().get_playlist_saving() {
+                        return;
+                    }
                     let edit = if action == "create" {
                         PlaylistEdit::Create { name: value.into() }
                     } else {
@@ -266,7 +270,15 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                             name: value.into(),
                         }
                     };
-                    let _ = tx.send(Request::Playlist(edit));
+                    ui.dialogs().set_playlist_saving(true);
+                    if tx.send(Request::Playlist(edit)).is_err() {
+                        ui.dialogs().set_playlist_saving(false);
+                        ui.shell().set_error(
+                            "Orca couldn't save this playlist. Please restart and try again."
+                                .into(),
+                        );
+                        return;
+                    }
                     if action == "create"
                         && ui.dialogs().get_playlist_picker_open()
                         && ui.player().get_now().id > 0

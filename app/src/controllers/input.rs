@@ -242,6 +242,9 @@ pub(crate) fn install_keyboard(ui: &OrcaWindow, tx: std::sync::mpsc::Sender<Requ
             } else if ui.dialogs().get_collection_dialog() {
                 ui.dialogs().set_collection_dialog(false);
             } else if ui.dialogs().get_playlist_dialog() {
+                if ui.dialogs().get_playlist_saving() {
+                    return true;
+                }
                 ui.dialogs().set_playlist_dialog(false);
             } else if ui.dialogs().get_folder_dialog() {
                 ui.dialogs().set_folder_preview_revision(

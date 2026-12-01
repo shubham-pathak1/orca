@@ -438,6 +438,7 @@ pub(super) fn drain_events(
                 }
             }
             Event::PlaylistChanged(result) => {
+                ui.dialogs().set_playlist_saving(false);
                 ui.dialogs().set_playlist_dialog(false);
                 if result == crate::protocol::PlaylistChange::Deleted {
                     ui.library().invoke_go_back();
@@ -450,6 +451,10 @@ pub(super) fn drain_events(
                 {
                     ui.library().invoke_browse();
                 }
+            }
+            Event::PlaylistFailed(error) => {
+                ui.dialogs().set_playlist_saving(false);
+                ui.shell().set_error(errors::friendly(&error).into());
             }
             Event::OperationFailed(request, error) => {
                 if matches!(&request, crate::protocol::OperationRequest::ArtworkBulk(_)) {

@@ -206,6 +206,7 @@ export component PlaylistDialog inherits Rectangle {
         }
         name-input:=LineEdit {
             accessible-label: "Playlist name";
+            read-only: DialogState.playlist-saving;
             changed has-focus=>{
                 AppState.text-input-focused=self.has-focus;
             }
@@ -219,14 +220,16 @@ export component PlaylistDialog inherits Rectangle {
             TextButton {
                 dialog-control: true;
                 text: "Cancel";
+                enabled: !DialogState.playlist-saving;
                 clicked=>{
                     DialogState.playlist-dialog=false;
                 }
             }
             TextButton {
                 dialog-control: true;
-                text: "Save";
+                text: DialogState.playlist-saving ? "Savingâ€¦" : "Save";
                 primary: true;
+                enabled: !DialogState.playlist-saving;
                 clicked=>{
                     DialogState.playlist-action(DialogState.playlist-edit-action,DialogState.playlist-name);
                 }
