@@ -365,11 +365,25 @@ pub(super) fn drain_events(
                         .invoke_metadata_action("fetch-cover".into(), "".into());
                 }
             }
-            Event::MetadataAsset(kind, target, value, generation)
-                if generation == ui.dialogs().get_editor_generation()
-                    && ui.dialogs().get_metadata_open()
-                    && ui.dialogs().get_draft().path == target.as_str() =>
+            Event::MetadataAsset {
+                kind,
+                target,
+                generation,
+                revision,
+                result,
+            } if generation == ui.dialogs().get_editor_generation()
+                && ui.dialogs().get_metadata_open()
+                && ui.dialogs().get_draft().path == target.as_str()
+                && (kind == crate::protocol::MetadataAssetKind::Cover
+                    || revision == ui.dialogs().get_editor_lyrics_revision()) =>
             {
+                let value = match result {
+                    Ok(value) => value,
+                    Err(error) => {
+                        ui.dialogs().set_editor_status(error.into());
+                        continue;
+                    }
+                };
                 let mut draft = ui.dialogs().get_draft();
                 if kind == crate::protocol::MetadataAssetKind::Cover {
                     draft.cover_to_embed = value.into();

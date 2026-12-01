@@ -37,13 +37,20 @@ pub(super) fn handle_metadata_request(
                 target,
                 file,
                 generation,
+                revision,
             } => {
-                let content = if kind == MetadataAssetKind::Lyrics {
-                    backend.read_lyrics_file(&file)?
+                let result = if kind == MetadataAssetKind::Lyrics {
+                    backend.read_lyrics_file(&file)
                 } else {
-                    file
+                    Ok(file)
                 };
-                let _ = events.send(Event::MetadataAsset(kind, target, content, generation));
+                let _ = events.send(Event::MetadataAsset {
+                    kind,
+                    target,
+                    generation,
+                    revision,
+                    result,
+                });
             }
         }
         Ok(None)

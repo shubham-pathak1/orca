@@ -116,6 +116,13 @@ fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str, value: &st
             let cover = action == "pick-cover";
             let target = draft.path.to_string();
             let generation = ui.dialogs().get_editor_generation();
+            let revision = if cover {
+                0
+            } else {
+                let revision = ui.dialogs().get_editor_lyrics_revision().wrapping_add(1);
+                ui.dialogs().set_editor_lyrics_revision(revision);
+                revision
+            };
             std::thread::spawn(move || {
                 let dialog = rfd::FileDialog::new();
                 let dialog = if cover {
@@ -133,6 +140,7 @@ fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str, value: &st
                         target,
                         file: path.to_string_lossy().into(),
                         generation,
+                        revision,
                     }));
                 }
             });

@@ -77,6 +77,7 @@ pub enum MetadataRequest {
         target: String,
         file: String,
         generation: i32,
+        revision: i32,
     },
 }
 impl MetadataRequest {

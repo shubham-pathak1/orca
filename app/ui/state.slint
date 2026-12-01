@@ -352,6 +352,7 @@ export global DialogState {
     in-out property <string> editor-operation;
     out property <bool> editor-saving: editor-busy && editor-operation == "save";
     in-out property <bool> editor-lyrics-edited;
+    in-out property <int> editor-lyrics-revision;
     in-out property <string> editor-status;
     in-out property <bool> menu-open;
     in-out property <Song> menu-song;

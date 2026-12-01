@@ -387,14 +387,18 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     ui.dialogs().set_editor_generation(2);
     ui.dialogs().set_metadata_open(true);
     ui.dialogs().set_editor_busy(true);
-    events
-        .send(Event::MetadataAsset(
-            MetadataAssetKind::Lyrics,
-            "same.flac".into(),
-            "Old lyrics".into(),
-            1,
-        ))
-        .unwrap();
+    let send_lyrics_asset = |generation, revision, result: Result<&str, &str>| {
+        events
+            .send(Event::MetadataAsset {
+                kind: MetadataAssetKind::Lyrics,
+                target: "same.flac".into(),
+                generation,
+                revision,
+                result: result.map(str::to_owned).map_err(str::to_owned),
+            })
+            .unwrap();
+    };
+    send_lyrics_asset(1, 0, Ok("Old lyrics"));
     events
         .send(Event::MetadataSaved("same.flac".into(), 1, false))
         .unwrap();
@@ -445,14 +449,20 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
         assert!(!ui.dialogs().get_editor_busy());
     };
     let request = start_fetch();
-    events
-        .send(Event::MetadataAsset(
-            MetadataAssetKind::Lyrics,
-            "same.flac".into(),
-            "Imported lyrics".into(),
-            2,
-        ))
-        .unwrap();
+    ui.dialogs().set_editor_lyrics_revision(4);
+    send_lyrics_asset(2, 3, Ok("Superseded lyrics"));
+    send_lyrics_asset(2, 3, Err("Superseded read error"));
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert_eq!(ui.dialogs().get_draft().lyrics, "Current lyrics");
+    assert!(!ui.dialogs().get_editor_status().contains("Superseded"));
+    send_lyrics_asset(2, 4, Err("Current picker read error"));
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert_eq!(
+        ui.dialogs().get_editor_status(),
+        "Current picker read error"
+    );
+    assert!(ui.dialogs().get_editor_busy());
+    send_lyrics_asset(2, 4, Ok("Imported lyrics"));
     finish_fetch(request);
     assert_eq!(ui.dialogs().get_draft().lyrics, "Imported lyrics");
     assert_eq!(ui.dialogs().get_editor_status(), "Kept your lyrics edits.");
@@ -479,20 +489,8 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     assert_eq!(edit.fields.lyrics.as_deref(), Some("Online lyrics"));
     assert!(ui.dialogs().get_editor_saving());
     assert_ne!(previous_generation, generation);
-    events
-        .send(Event::MetadataAsset(
-            MetadataAssetKind::Lyrics,
-            "same.flac".into(),
-            "Late import".into(),
-            previous_generation,
-        ))
-        .unwrap();
-    events
-        .send(Event::MetadataFailed(
-            previous_generation,
-            "Late picker failure".into(),
-        ))
-        .unwrap();
+    send_lyrics_asset(previous_generation, 4, Ok("Late import"));
+    send_lyrics_asset(previous_generation, 4, Err("Late picker failure"));
     event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
     assert!(ui.dialogs().get_editor_saving());
     assert_eq!(ui.dialogs().get_draft().lyrics, "Online lyrics");

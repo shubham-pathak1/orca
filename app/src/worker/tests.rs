@@ -733,6 +733,7 @@ fn no_audio_service_queries_and_shuts_down_without_audio_device_access() {
                 target: "first.flac".into(),
                 file: directory.join("selected.lrc").to_string_lossy().into(),
                 generation: 1,
+                revision: 3,
             },
         ))
         .unwrap();
@@ -742,11 +743,18 @@ fn no_audio_service_queries_and_shuts_down_without_audio_device_access() {
             "selected lyrics were not delivered"
         );
         match service.rx.recv_timeout(Duration::from_millis(200)) {
-            Ok(Event::MetadataAsset(action, target, text, generation)) => {
-                assert_eq!(action, crate::protocol::MetadataAssetKind::Lyrics);
+            Ok(Event::MetadataAsset {
+                kind,
+                target,
+                generation,
+                revision,
+                result,
+            }) => {
+                assert_eq!(kind, crate::protocol::MetadataAssetKind::Lyrics);
                 assert_eq!(generation, 1);
+                assert_eq!(revision, 3);
                 assert_eq!(target, "first.flac");
-                assert_eq!(text, "[00:01.00]Selected lyrics");
+                assert_eq!(result.unwrap(), "[00:01.00]Selected lyrics");
                 break;
             }
             Ok(Event::Error(error)) => panic!("{error}"),
