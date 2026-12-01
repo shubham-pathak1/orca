@@ -59,13 +59,31 @@ pub fn fetch_lyrics_with_album_cancellable(
     duration_ms: u64,
     stop: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<String, String> {
-    check_stop(stop)?;
+    fetch_lyrics_with_album_until(title, artist, album, duration_ms, stop, || false)
+}
+
+pub fn fetch_lyrics_with_album_until(
+    title: &str,
+    artist: &str,
+    album: &str,
+    duration_ms: u64,
+    stop: Option<&std::sync::atomic::AtomicBool>,
+    obsolete: impl Fn() -> bool + Sync,
+) -> Result<String, String> {
+    let check_cancelled = || {
+        if obsolete() {
+            Err("Lyrics search cancelled".into())
+        } else {
+            check_stop(stop)
+        }
+    };
+    check_cancelled()?;
     let deadline = std::time::Instant::now() + Duration::from_secs(6);
     let finished = std::sync::atomic::AtomicBool::new(false);
     let agent = ureq::AgentBuilder::new().build();
     let request = |url: &str| -> Result<ureq::Response, String> {
         for attempt in 0..2 {
-            check_stop(stop)?;
+            check_cancelled()?;
             if finished.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err("Lyrics search cancelled".into());
             }
@@ -125,7 +143,7 @@ pub fn fetch_lyrics_with_album_cancellable(
             })
         },
     );
-    check_stop(stop)?;
+    check_cancelled()?;
     choose_result(red, lib)
 }
 fn provider_pair(

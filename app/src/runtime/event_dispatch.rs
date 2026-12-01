@@ -374,7 +374,7 @@ pub(super) fn drain_events(
                 ui.dialogs().set_draft(draft);
                 update_images = true;
             }
-            Event::MetadataSaved(path, generation) => {
+            Event::MetadataSaved(path, generation, lyrics_changed) => {
                 // New embedded covers have new content-hashed paths. Preserve
                 // unrelated decoded covers while fresh catalog rows arrive.
                 if generation == ui.dialogs().get_editor_generation()
@@ -382,6 +382,9 @@ pub(super) fn drain_events(
                 {
                     ui.dialogs().set_editor_busy(false);
                     ui.dialogs().set_metadata_open(false);
+                }
+                if lyrics_changed && models.player.now.borrow().path == path {
+                    super::lyric_events::reset_after_edit(ui, models);
                 }
                 ui.library().invoke_browse();
             }

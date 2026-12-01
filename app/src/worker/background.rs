@@ -295,11 +295,9 @@ pub(super) fn spawn_background_workers(workers: BackgroundWorkers) -> Vec<thread
                 }
                 let backend = backend.as_ref().unwrap();
                 if network {
-                    let lyrics = if refresh {
-                        backend.refresh_lyrics_cancellable(&path, Some(&stop))
-                    } else {
-                        backend.fetch_missing_lyrics_cancellable(&path, Some(&stop))
-                    };
+                    let lyrics = backend.resolve_playback_lyrics(&path, refresh, &stop, || {
+                        revision != generation.load(Ordering::Relaxed)
+                    });
                     if !stop.load(Ordering::Relaxed)
                         && revision == generation.load(Ordering::Relaxed)
                     {

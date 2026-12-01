@@ -209,6 +209,32 @@ impl Backend {
         )
     }
 
+    pub fn resolve_playback_lyrics(
+        &self,
+        path: &str,
+        refresh: bool,
+        stop: &std::sync::atomic::AtomicBool,
+        obsolete: impl Fn() -> bool + Sync,
+    ) -> Result<String, String> {
+        if obsolete() {
+            return Err("Lyrics search cancelled".into());
+        }
+        let lookup = |title: &str,
+                      artist: &str,
+                      album: &str,
+                      duration,
+                      stop: Option<&std::sync::atomic::AtomicBool>| {
+            orca_core::lyrics::fetch_lyrics_with_album_until(
+                title, artist, album, duration, stop, &obsolete,
+            )
+        };
+        if refresh {
+            self.refresh_lyrics_with(path, Some(stop), lookup)
+        } else {
+            self.fetch_missing_lyrics_with(path, Some(stop), lookup)
+        }
+    }
+
     pub(crate) fn refresh_lyrics_with(
         &self,
         path: &str,

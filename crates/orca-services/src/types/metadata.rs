@@ -51,6 +51,11 @@ pub struct MetadataEdit {
     #[serde(default)]
     pub lyrics_fingerprint: String,
 }
+impl MetadataEdit {
+    pub fn lyrics_changed(&self) -> bool {
+        self.fields.lyrics_fingerprint() != self.lyrics_fingerprint
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetadataAssetKind {
     Cover,

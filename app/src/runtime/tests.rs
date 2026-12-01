@@ -338,6 +338,14 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
         !event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0)),
         "unchanged track metadata must not request another image update"
     );
+    let current_path = models.player.now.borrow().path.clone();
+    events
+        .send(Event::MetadataSaved(current_path, 1, true))
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(models.player.lines.borrow().is_empty());
+    assert_eq!(ui.lyrics().get_lyrics().row_count(), 0);
+    assert_eq!(ui.lyrics().get_active_line(), -1);
     events
         .send(Event::Now(Track {
             path: "next.flac".into(),
@@ -362,7 +370,7 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
         ))
         .unwrap();
     events
-        .send(Event::MetadataSaved("same.flac".into(), 1))
+        .send(Event::MetadataSaved("same.flac".into(), 1, false))
         .unwrap();
     events
         .send(Event::MetadataFailed(1, "Old failure".into()))

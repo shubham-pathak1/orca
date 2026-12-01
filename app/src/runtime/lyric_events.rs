@@ -28,6 +28,12 @@ fn install_text(ui: &OrcaWindow, models: &RuntimeModels, text: &str) {
     *player.lines.borrow_mut() = parsed;
     player.lyric_renderer.borrow_mut().invalidate();
 }
+pub(super) fn reset_after_edit(ui: &OrcaWindow, models: &RuntimeModels) {
+    install_text(ui, models, "");
+    ui.lyrics().set_active_line(-1);
+    ui.lyrics().set_lyrics_refreshing(false);
+    ui.lyrics().set_lyrics_status("".into());
+}
 pub(super) fn apply_analysis(
     ui: &OrcaWindow,
     models: &RuntimeModels,

@@ -23,8 +23,13 @@ pub(super) fn handle_metadata_request(
             }
             MetadataRequest::Save { edit, generation } => {
                 let path = edit.fields.path.clone();
+                let lyrics_changed = edit.lyrics_changed();
                 backend.write_metadata(*edit)?;
-                let _ = events.send(Event::MetadataSaved(path.clone(), generation));
+                let _ = events.send(Event::MetadataSaved(
+                    path.clone(),
+                    generation,
+                    lyrics_changed,
+                ));
                 return Ok(Some(path));
             }
             MetadataRequest::SelectAsset {

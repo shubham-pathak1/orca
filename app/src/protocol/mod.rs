@@ -95,7 +95,7 @@ pub enum Event {
     CatalogDetail(u64, OperationRequest, OperationResult),
     CatalogError(u64, String),
     OperationFailed(OperationRequest, OperationError),
-    MetadataSaved(String, i32),
+    MetadataSaved(String, i32, bool),
     MetadataFailed(i32, String),
     PlaylistChanged(PlaylistChange),
     AutomaticArtworkUpdated,
