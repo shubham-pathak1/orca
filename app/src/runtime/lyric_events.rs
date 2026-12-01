@@ -7,7 +7,8 @@ use std::rc::Rc;
 
 fn install_text(ui: &OrcaWindow, models: &RuntimeModels, text: &str) {
     let player = &models.player;
-    if ui.dialogs().get_metadata_open()
+    if !text.is_empty()
+        && ui.dialogs().get_metadata_open()
         && ui.dialogs().get_draft().path.as_str() == player.now.borrow().path
         && ui.dialogs().get_draft().lyrics.trim().is_empty()
         && ui

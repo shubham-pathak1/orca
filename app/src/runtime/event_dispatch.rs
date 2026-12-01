@@ -262,6 +262,14 @@ pub(super) fn drain_events(
             {
                 super::lyric_events::apply_local_lyrics(ui, models, &text);
             }
+            Event::LyricsCleared(generation)
+                if generation == worker.analysis_generation.load(Ordering::Relaxed) =>
+            {
+                ui.lyrics().set_lyrics_refreshing(false);
+                super::lyric_events::reset_after_edit(ui, models);
+                ui.lyrics()
+                    .set_lyrics_status("Lyrics were cleared for this track.".into());
+            }
             Event::Romanized(generation, romanized)
                 if (1..=2).contains(&ui.preferences().get_romanization_mode())
                     && generation == worker.romanization_generation.load(Ordering::Relaxed)

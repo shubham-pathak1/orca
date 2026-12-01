@@ -15,7 +15,7 @@ pub use playback::available_outputs;
 mod scanning;
 pub mod types;
 pub use bootstrap::{import_library, migrate_profile_directory, new_backend, prepare_data_dir};
-pub use media::lyrics::original_lyrics;
+pub use media::lyrics::{original_lyrics, PlaybackLyrics};
 pub use media::romanization::RomanizationCache;
 pub use orca_core::artist_credits::primary_artists as primary_artist_names;
 pub use orca_core::atomic_file::write as write_state_file;

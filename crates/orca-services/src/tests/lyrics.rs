@@ -1,4 +1,5 @@
 use super::*;
+use crate::PlaybackLyrics;
 
 #[test]
 fn playlist_membership_and_local_lyrics_cross_the_boundary() {
@@ -201,12 +202,11 @@ fn refresh_bypasses_legacy_cache_without_writing_it_and_reuses_result_this_sessi
         b.fetch_missing_lyrics("two.wav").unwrap(),
         "Old plain lyrics"
     );
-    let fresh = b
-        .refresh_lyrics_with("two.wav", None, |_, _, _, _, _| {
-            Ok("[00:01.00]New synced lyrics".into())
-        })
+    let fresh = "[00:01.00]New synced lyrics";
+    let result = b
+        .refresh_lyrics_with("two.wav", None, |_, _, _, _, _| Ok(fresh.into()))
         .unwrap();
-    assert_eq!(fresh, "[00:01.00]New synced lyrics");
+    assert_eq!(result, PlaybackLyrics::Text(fresh.into()));
     assert_eq!(b.lyrics("two.wav").unwrap(), fresh);
     assert_eq!(
         b.fetch_missing_lyrics_with("two.wav", None, |_, _, _, _, _| {
@@ -221,6 +221,21 @@ fn refresh_bypasses_legacy_cache_without_writing_it_and_reuses_result_this_sessi
     );
     drop(b);
     assert_eq!(f.backend().lyrics("two.wav").unwrap(), "Old plain lyrics");
+}
+
+#[test]
+fn playback_refresh_reports_intentionally_cleared_lyrics() {
+    let f = Fixture::new();
+    let b = f.backend();
+    seed(&b);
+    db::set_lyrics_with_suppression(&b.conn, "two.wav", "", true).unwrap();
+    let result = b
+        .refresh_lyrics_with("two.wav", None, |_, _, _, _, _| {
+            panic!("intentionally cleared lyrics should not trigger a provider lookup")
+        })
+        .unwrap();
+    assert_eq!(result, PlaybackLyrics::Cleared);
+    assert!(db::lyrics_suppressed(&b.conn, "two.wav"));
 }
 
 #[test]

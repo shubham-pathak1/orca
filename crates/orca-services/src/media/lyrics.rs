@@ -10,6 +10,12 @@ use std::{
 
 const SESSION_LYRICS_LIMIT: usize = 256;
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum PlaybackLyrics {
+    Text(String),
+    Cleared,
+}
+
 /// Read original LRC from cache entries written by the retired rich-lyrics
 /// feature. This compatibility reader never fetches or renders extra text.
 pub fn original_lyrics(text: &str) -> String {
@@ -207,6 +213,10 @@ impl Backend {
             stop,
             orca_core::lyrics::fetch_lyrics_with_album_cancellable,
         )
+        .map(|lyrics| match lyrics {
+            PlaybackLyrics::Text(text) => text,
+            PlaybackLyrics::Cleared => String::new(),
+        })
     }
 
     pub fn resolve_playback_lyrics(
@@ -215,7 +225,7 @@ impl Backend {
         refresh: bool,
         stop: &std::sync::atomic::AtomicBool,
         obsolete: impl Fn() -> bool + Sync,
-    ) -> Result<String, String> {
+    ) -> Result<PlaybackLyrics, String> {
         if obsolete() {
             return Err("Lyrics search cancelled".into());
         }
@@ -232,6 +242,7 @@ impl Backend {
             self.refresh_lyrics_with(path, Some(stop), lookup)
         } else {
             self.fetch_missing_lyrics_with(path, Some(stop), lookup)
+                .map(PlaybackLyrics::Text)
         }
     }
 
@@ -246,10 +257,10 @@ impl Backend {
             u64,
             Option<&std::sync::atomic::AtomicBool>,
         ) -> Result<String, String>,
-    ) -> Result<String, String> {
+    ) -> Result<PlaybackLyrics, String> {
         let track = self.track(path)?;
         if db::lyrics_suppressed(&self.conn, path) {
-            return Ok(String::new());
+            return Ok(PlaybackLyrics::Cleared);
         }
         let saved = self.saved_lyrics(path)?;
         let fetched = lookup(
@@ -271,11 +282,11 @@ impl Backend {
             return Err("Track changed during lyrics search".into());
         }
         if db::lyrics_suppressed(&self.conn, path) {
-            return Ok(String::new());
+            return Ok(PlaybackLyrics::Cleared);
         }
         let current_saved = self.saved_lyrics(path)?;
         if current_saved != saved {
-            return Ok(current_saved);
+            return Ok(PlaybackLyrics::Text(current_saved));
         }
         if !fetched.trim().is_empty() {
             self.session_lyrics
@@ -283,7 +294,7 @@ impl Backend {
                 .map_err(|_| "Lyrics session cache unavailable")?
                 .insert_with_baseline(&track, fetched.clone(), Some(saved));
         }
-        Ok(fetched)
+        Ok(PlaybackLyrics::Text(fetched))
     }
 
     pub(crate) fn fetch_missing_lyrics_with(

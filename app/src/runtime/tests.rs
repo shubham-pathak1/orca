@@ -356,6 +356,17 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     assert_eq!(ui.lyrics().get_lyrics().row_count(), 0);
     assert_eq!(ui.lyrics().get_active_line(), -1);
     ui.lyrics().set_lyrics_refreshing(true);
+    events.send(Event::LyricsCleared(1)).unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(ui.lyrics().get_lyrics_refreshing());
+    events.send(Event::LyricsCleared(0)).unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(!ui.lyrics().get_lyrics_refreshing());
+    assert_eq!(
+        ui.lyrics().get_lyrics_status(),
+        "Lyrics were cleared for this track."
+    );
+    ui.lyrics().set_lyrics_refreshing(true);
     events
         .send(Event::Now(Track {
             path: "next.flac".into(),

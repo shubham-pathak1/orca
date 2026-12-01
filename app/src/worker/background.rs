@@ -4,6 +4,7 @@ use crate::{operation_dispatch, protocol::Event};
 use orca_services::{
     new_backend,
     operation_types::{OperationError, OperationRequest},
+    PlaybackLyrics,
 };
 use std::{
     path::PathBuf,
@@ -318,8 +319,16 @@ pub(super) fn spawn_background_workers(workers: BackgroundWorkers) -> Vec<thread
                         && revision == generation.load(Ordering::Relaxed)
                     {
                         let (text, status) = match lyrics {
-                            Ok(text) if !text.is_empty() => (text, String::new()),
-                            Ok(_) => (String::new(), "Lyrics not found.".into()),
+                            Ok(PlaybackLyrics::Text(text)) if !text.is_empty() => {
+                                (text, String::new())
+                            }
+                            Ok(PlaybackLyrics::Text(_)) => {
+                                (String::new(), "Lyrics not found.".into())
+                            }
+                            Ok(PlaybackLyrics::Cleared) => {
+                                let _ = events.send(Event::LyricsCleared(revision));
+                                continue;
+                            }
                             Err(error)
                                 if error == "Lyrics not found"
                                     || error == "No lyrics found for a matching recording" =>

@@ -82,6 +82,7 @@ pub enum Event {
     Analysis(u64, String, String, Vec<f32>),
     LocalLyrics(u64, String),
     Lyrics(u64, String, String, bool),
+    LyricsCleared(u64),
     Romanized(u64, Vec<String>),
     Metadata(MetadataDocument, bool, i32),
     MetadataAsset(MetadataAssetKind, String, String, i32),
