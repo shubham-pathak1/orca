@@ -1,5 +1,8 @@
 //! Collection editor callbacks and draft identity checks for late async results.
-use crate::{protocol::Request, OrcaWindow};
+use crate::{
+    protocol::{CollectionAction, Request},
+    OrcaWindow,
+};
 use orca_services::operation_types::{
     CollectionEdit, CollectionKind, CollectionPreview, CoverFetch, OperationRequest,
 };
@@ -119,6 +122,23 @@ fn handle_action(ui: &OrcaWindow, tx: &Sender<Request>, action: &str) {
         }
     };
     ui.dialogs().set_collection_menu_open(false);
+    if action == "queue" {
+        let mut query = super::browse::query(ui).0;
+        query.kind = edit.identity.kind.as_str().into();
+        query.key = edit.identity.key.clone();
+        query.secondary = edit.identity.secondary.clone();
+        query.search.clear();
+        if tx
+            .send(Request::Collection(CollectionAction::AddToQueue, query))
+            .is_err()
+        {
+            ui.shell()
+                .set_error("Could not add this collection to the queue.".into());
+        } else {
+            ui.player().set_queue_open(true);
+        }
+        return;
+    }
     if action == "open-location" && edit.identity.kind == CollectionKind::Folders {
         #[cfg(windows)]
         if let Err(error) = std::process::Command::new("explorer.exe")

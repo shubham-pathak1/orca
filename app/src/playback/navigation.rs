@@ -3,8 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub(crate) const MANUAL_QUEUE_CAPACITY: usize = 20;
-pub(crate) const QUEUE_PREVIEW_ROWS: usize = MANUAL_QUEUE_CAPACITY + 1;
+/// The queue panel intentionally renders only a small window. The underlying
+/// manual queue is not capped so adding a collection never silently loses its
+/// later tracks.
+pub(crate) const QUEUE_PREVIEW_ROWS: usize = 21;
 
 #[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -85,7 +87,6 @@ impl Navigation {
         self.played_ids = played_ids;
         self.removed.clear();
         self.played.clear();
-        self.manual.truncate(MANUAL_QUEUE_CAPACITY);
     }
     pub fn next_compact(
         &mut self,
@@ -379,7 +380,8 @@ impl Navigation {
             return;
         }
         // Materialize only the visible queue window. Moved tracks become an
-        // explicit front queue; the collection order remains compact.
+        // explicit front queue; the collection order remains compact. Keep
+        // the rest of a long manual queue intact rather than dropping it.
         let mut queue = self.upcoming_limited(current, QUEUE_PREVIEW_ROWS, resolve, &mut lookup);
         if !queue.iter().any(|path| path == source) || !queue.iter().any(|path| path == target) {
             return;
@@ -396,7 +398,13 @@ impl Navigation {
             at + usize::from(moving_down)
         };
         queue.insert(at, source.into());
-        queue.truncate(MANUAL_QUEUE_CAPACITY);
+        let visible: HashSet<_> = queue.iter().cloned().collect();
+        queue.extend(
+            self.manual
+                .iter()
+                .filter(|path| !visible.contains(path.as_str()))
+                .cloned(),
+        );
         self.manual = queue;
     }
     pub fn can_expand_search(&self, query: &Query) -> bool {
@@ -1141,6 +1149,30 @@ mod tests {
             ["song-1"]
         );
     }
+
+    #[test]
+    fn compact_queue_reorder_keeps_manual_tracks_outside_the_preview() {
+        let mut navigation = Navigation::default();
+        navigation.compact_context(vec![1, 2, 3, 4], Query::default(), 1, "song-1");
+        navigation.manual = (10..=40).map(|id| format!("manual-{id}")).collect();
+
+        navigation.reorder_compact(
+            "song-1",
+            "manual-11",
+            "manual-10",
+            |id| Some(format!("song-{id}")),
+            |_| None,
+        );
+
+        assert_eq!(navigation.manual.len(), 31);
+        assert_eq!(navigation.manual[0], "manual-11");
+        assert_eq!(navigation.manual[1], "manual-10");
+        assert_eq!(
+            navigation.manual.last().map(String::as_str),
+            Some("manual-40")
+        );
+    }
+
     #[test]
     fn shuffled_queue_matches_playback_without_consuming_state() {
         let resolve = |id| Some(format!("song-{id}"));

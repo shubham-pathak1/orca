@@ -672,7 +672,7 @@ export component CollectionMenu inherits Rectangle {
     }
     private property<bool> playlist-detail: DialogState.collection-kind=="playlists" && LibraryState.detail-key==DialogState.collection-group.key;
     width: 244px;
-    height: root.playlist-detail ? 246px : DialogState.collection-kind=="artists" || DialogState.collection-kind=="albums" ? 210px : 174px;
+    height: root.playlist-detail ? 282px : DialogState.collection-kind=="artists" || DialogState.collection-kind=="albums" ? 246px : 210px;
     background: PreferencesState.panel;
     border-color: PreferencesState.ink.with-alpha(0.1020);
     border-width: 1px;
@@ -711,6 +711,13 @@ export component CollectionMenu inherits Rectangle {
             background: PreferencesState.ink.with-alpha(0.0706);
         }
         first:=MenuItem {
+            icon: Icons.addQueue;
+            text: "Add to queue";
+            triggered=>{
+                DialogState.collection-action("queue");
+            }
+        }
+        MenuItem {
             icon: Icons.edit;
             text: "Edit details";
             triggered=>{

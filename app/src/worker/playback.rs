@@ -230,7 +230,7 @@ impl PlaybackState {
             CollectionAction::AddToQueue => {
                 let mut all = collection;
                 all.search.clear();
-                let targets = backend.context_paths_limited(&all, 64)?;
+                let targets = backend.context_paths(&all)?;
                 cancel_preload(&mut self.preloaded, &mut self.planned_navigation, || {
                     if audio {
                         backend.playback_command(PlaybackCommand::ClearQueued)
@@ -239,9 +239,6 @@ impl PlaybackState {
                     }
                 })?;
                 for target in targets {
-                    if !self.can_add_queue_entry(&target) {
-                        break;
-                    }
                     if target != self.path && !self.navigation.manual.contains(&target) {
                         self.add_queue_entry(backend, target)?;
                     }
@@ -348,9 +345,6 @@ impl PlaybackState {
         }
         match action {
             QueueAction::Add(source) => {
-                if !self.can_add_queue_entry(&source) {
-                    return Err("Queue is full (20 songs)".into());
-                }
                 self.add_queue_entry(backend, source)?;
             }
             QueueAction::Remove(source) => {
@@ -397,18 +391,6 @@ impl PlaybackState {
             navigation.manual.push(path.clone());
         });
         Ok(())
-    }
-
-    fn can_add_queue_entry(&self, path: &str) -> bool {
-        let has_room = |navigation: &Navigation| {
-            navigation.manual.len() < crate::navigation::MANUAL_QUEUE_CAPACITY
-                || navigation.manual.iter().any(|entry| entry == path)
-        };
-        has_room(&self.navigation)
-            && self
-                .pending_session
-                .as_ref()
-                .is_none_or(|pending| has_room(&pending.navigation))
     }
 
     fn edit_queues(&mut self, mut edit: impl FnMut(&mut Navigation, &str)) {
