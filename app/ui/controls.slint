@@ -616,7 +616,7 @@ export component SeekBar inherits Rectangle {
                 }
             }
             if PreferencesState.seek-style!="waveform": Rectangle {
-                y: (parent.height - (root.stacked ? 6px : 3px))/2;
+                y: root.stacked ? parent.height - 6px : (parent.height - 3px)/2;
                 height: root.stacked ? 6px : 3px;
                 border-radius: root.stacked ? 3px : 1.5px;
                 clip: true;
