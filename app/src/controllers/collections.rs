@@ -14,6 +14,13 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
     ui.library().on_artist_names(|credits, title| {
         std::rc::Rc::new(slint::VecModel::from(artist_links(&credits, &title))).into()
     });
+    ui.library().on_primary_artist(|credits, title| {
+        orca_services::primary_artist_names(&credits, &title)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| credits.to_string())
+            .into()
+    });
     ui.library().on_open_collection({
         let weak = ui.as_weak();
         move |kind, key, secondary| {

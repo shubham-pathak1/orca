@@ -163,6 +163,7 @@ export global LibraryState {
     callback browse();
     callback open-collection(string, string, string);
     pure callback artist-names(string, string)->[ArtistCredit];
+    pure callback primary-artist(string, string)->string;
     callback add-folder();
     callback refresh();
     callback folder-action(string, string);
