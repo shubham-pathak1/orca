@@ -791,7 +791,7 @@ fn decorative_background_requests_stay_small_at_large_display_sizes() {
     assert_eq!((prefetched.edge, prefetched.height), (512, 288));
     for setting in ["dimmed-artwork", "soft-artwork"] {
         let style = BackdropStyle::from_setting(setting).unwrap();
-        for (width, height, expected) in [(7680, 4320, (256, 144)), (4320, 7680, (144, 256))] {
+        for (width, height, expected) in [(7680, 4320, (512, 288)), (4320, 7680, (288, 512))] {
             cache.panel_backdrop(setting, width, height, 0, style);
             let requested = jobs.try_recv().unwrap();
             assert_eq!((requested.edge, requested.height), expected);

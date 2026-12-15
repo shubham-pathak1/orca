@@ -31,15 +31,10 @@ impl BackdropStyle {
             _ => None,
         }
     }
+}
 
-    fn panel_scale(self, width: u32, height: u32) -> f32 {
-        let edge = if matches!(self, Self::DimmedArtwork | Self::SoftArtwork) {
-            BACKDROP_EDGE / 2
-        } else {
-            BACKDROP_EDGE
-        };
-        (edge as f32 / width.max(height).max(1) as f32).min(1.0)
-    }
+fn backdrop_panel_scale(width: u32, height: u32) -> f32 {
+    (BACKDROP_EDGE as f32 / width.max(height).max(1) as f32).min(1.0)
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -479,7 +474,7 @@ impl ArtworkCache {
         if path.is_empty() {
             return Image::default();
         }
-        let factor = style.panel_scale(width, height);
+        let factor = backdrop_panel_scale(width, height);
         self.request_key(Key {
             path: path.into(),
             tiles: vec![],
@@ -522,7 +517,7 @@ impl ArtworkCache {
         radius: u32,
         style: BackdropStyle,
     ) {
-        let factor = style.panel_scale(width, height);
+        let factor = backdrop_panel_scale(width, height);
         let edge = (width as f32 * factor).max(8.0) as u32;
         let height = (height as f32 * factor).max(8.0) as u32;
         if edge as usize * height as usize * 4 > self.limit / 3 {
