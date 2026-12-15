@@ -138,6 +138,7 @@ pub(crate) fn start(
                 "soft-artwork" => 1,
                 "gradient" => 2,
                 "color" => 3,
+                "dimmed-artwork" => 4,
                 _ => 0,
             },
         );

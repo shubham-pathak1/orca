@@ -18,6 +18,7 @@ use std::{
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BackdropStyle {
     Artwork,
+    DimmedArtwork,
     SoftArtwork,
     Gradient,
 }
@@ -25,9 +26,19 @@ impl BackdropStyle {
     pub fn from_setting(value: &str) -> Option<Self> {
         match value {
             "soft-artwork" => Some(Self::SoftArtwork),
+            "dimmed-artwork" => Some(Self::DimmedArtwork),
             "gradient" => Some(Self::Gradient),
             _ => None,
         }
+    }
+
+    fn panel_scale(self, width: u32, height: u32) -> f32 {
+        let edge = if matches!(self, Self::DimmedArtwork | Self::SoftArtwork) {
+            BACKDROP_EDGE / 2
+        } else {
+            BACKDROP_EDGE
+        };
+        (edge as f32 / width.max(height).max(1) as f32).min(1.0)
     }
 }
 
@@ -468,7 +479,7 @@ impl ArtworkCache {
         if path.is_empty() {
             return Image::default();
         }
-        let factor = (BACKDROP_EDGE as f32 / width.max(height).max(1) as f32).min(1.0);
+        let factor = style.panel_scale(width, height);
         self.request_key(Key {
             path: path.into(),
             tiles: vec![],
@@ -511,7 +522,7 @@ impl ArtworkCache {
         radius: u32,
         style: BackdropStyle,
     ) {
-        let factor = (BACKDROP_EDGE as f32 / width.max(height).max(1) as f32).min(1.0);
+        let factor = style.panel_scale(width, height);
         let edge = (width as f32 * factor).max(8.0) as u32;
         let height = (height as f32 * factor).max(8.0) as u32;
         if edge as usize * height as usize * 4 > self.limit / 3 {

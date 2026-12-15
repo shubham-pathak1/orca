@@ -258,7 +258,7 @@ fn full_player_shading_is_opaque_and_continuous_across_the_center() {
         edge: 1024,
         height: 576,
         radius: 0,
-        backdrop: Some(BackdropStyle::Artwork),
+        backdrop: BackdropStyle::from_setting("dimmed-artwork"),
         blend: None,
         revision: 0,
     });
@@ -789,6 +789,17 @@ fn decorative_background_requests_stay_small_at_large_display_sizes() {
     cache.prefetch_backdrop("prefetched", 7680, 4320, 0, BackdropStyle::Artwork);
     let prefetched = cache.prefetch.back().unwrap();
     assert_eq!((prefetched.edge, prefetched.height), (512, 288));
+    for setting in ["dimmed-artwork", "soft-artwork"] {
+        let style = BackdropStyle::from_setting(setting).unwrap();
+        for (width, height, expected) in [(7680, 4320, (256, 144)), (4320, 7680, (144, 256))] {
+            cache.panel_backdrop(setting, width, height, 0, style);
+            let requested = jobs.try_recv().unwrap();
+            assert_eq!((requested.edge, requested.height), expected);
+            cache.prefetch_backdrop(&format!("{setting}-prefetch"), width, height, 0, style);
+            let prefetched = cache.prefetch.back().unwrap();
+            assert_eq!((prefetched.edge, prefetched.height), expected);
+        }
+    }
     cache.player_cover("foreground", 512, 0);
     let foreground = cache.priority.lock().unwrap().clone().unwrap();
     assert_eq!((foreground.edge, foreground.height), (512, 512));

@@ -90,7 +90,12 @@ pub(super) fn decode_cancellable(key: Key, mut wanted: impl FnMut(&Key) -> bool)
         };
         checkpoint()?;
         let mut buffer = image.into_rgba8();
-        if key.backdrop == Some(BackdropStyle::Artwork) && key.height > 0 && key.radius == 0 {
+        if matches!(
+            key.backdrop,
+            Some(BackdropStyle::Artwork | BackdropStyle::DimmedArtwork)
+        ) && key.height > 0
+            && key.radius == 0
+        {
             let width = buffer.width().max(1);
             let opacity = (0.78_f32 * 255.0) as u16;
             for (x, _, pixel) in buffer.enumerate_pixels_mut() {

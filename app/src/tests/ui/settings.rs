@@ -263,6 +263,23 @@ pub(super) fn verify(case: &mut UiCase) {
         ui.preferences().get_full_player_background(),
         "soft-artwork"
     );
+    ui.preferences()
+        .set_full_player_background("dimmed-artwork".into());
+    let saved_dimmed = controllers::preferences::settings_from_ui(ui);
+    assert_eq!(saved_dimmed.full_player_background, "dimmed-artwork");
+    controllers::preferences::apply_settings(ui, current.clone());
+    controllers::preferences::apply_settings(ui, saved_dimmed);
+    assert_eq!(
+        ui.preferences().get_full_player_background(),
+        "dimmed-artwork"
+    );
+    let mut saved_soft = current.clone();
+    saved_soft.full_player_background = "soft-artwork".into();
+    controllers::preferences::apply_settings(ui, saved_soft);
+    assert_eq!(
+        ui.preferences().get_full_player_background(),
+        "soft-artwork"
+    );
     let older = serde_json::from_str(r#"{"blurred_background":false}"#).unwrap();
     controllers::preferences::apply_settings(ui, older);
     assert_eq!(ui.preferences().get_full_player_background(), "off");
@@ -319,6 +336,14 @@ pub(super) fn verify(case: &mut UiCase) {
         renderer.render(pixels, 1280);
     });
     screenshot(pixels, "full-player-background-setting");
+    let background = ui.preferences().get_full_player_background();
+    ui.preferences()
+        .set_full_player_background("dimmed-artwork".into());
+    window.draw_if_needed(|renderer| {
+        renderer.render(pixels, 1280);
+    });
+    screenshot(pixels, "dimmed-blur-setting");
+    ui.preferences().set_full_player_background(background);
     ui.library().set_search("Visuals".into());
     window.draw_if_needed(|renderer| {
         renderer.render(pixels, 1280);
@@ -354,7 +379,7 @@ pub(super) fn verify(case: &mut UiCase) {
             && ui.preferences().get_compact_artwork()
             && ui.preferences().get_full_artwork()
             && !ui.preferences().get_blurred_background()
-            && ui.preferences().get_full_player_background() == "soft-artwork"
+            && ui.preferences().get_full_player_background() == "dimmed-artwork"
     );
     ui.library().set_search("Keyboard shortcuts".into());
     click(window, 210.0, 102.0);

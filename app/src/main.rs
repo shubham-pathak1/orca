@@ -130,7 +130,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let saved =
         persistence::read_json(&directory.join("slint-settings.json")).unwrap_or_else(|| {
             crate::protocol::Settings {
-                full_player_background: "soft-artwork".into(),
+                full_player_background: "dimmed-artwork".into(),
                 ..Default::default()
             }
         });
