@@ -3582,7 +3582,7 @@ dependencies = [
 
 [[package]]
 name = "orca-core"
-version = "0.1.9-alpha"
+version = "0.1.10-alpha"
 dependencies = [
  "base64 0.22.1",
  "biquad",
@@ -3606,7 +3606,7 @@ dependencies = [
 
 [[package]]
 name = "orca-services"
-version = "0.1.9-alpha"
+version = "0.1.10-alpha"
 dependencies = [
  "image",
  "orca-core",
@@ -3621,7 +3621,7 @@ dependencies = [
 
 [[package]]
 name = "orca-slint"
-version = "0.1.9-alpha"
+version = "0.1.10-alpha"
 dependencies = [
  "i-slint-core",
  "image",
