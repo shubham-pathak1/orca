@@ -176,12 +176,20 @@ impl Backend {
             .map_err(|e| e.to_string())
     }
     pub fn context_paths(&self, query: &types::Query) -> Result<Vec<String>, String> {
+        Ok(self
+            .context_entries(query)?
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect())
+    }
+
+    pub fn context_entries(&self, query: &types::Query) -> Result<Vec<(i64, String)>, String> {
         if query.kind == "artists" {
             db::refresh_artist_index(&self.conn)?;
         }
         let filter = query_filter(query);
         let sql = format!(
-            "SELECT s.path FROM active_songs s WHERE {filter} ORDER BY {}",
+            "SELECT s.id, s.path FROM active_songs s WHERE {filter} ORDER BY {}",
             query_order(query)
         );
         let mut stmt = self.conn.prepare(&sql).map_err(|e| e.to_string())?;
@@ -192,7 +200,7 @@ impl Backend {
                     query.key,
                     query.secondary
                 ],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(|e| e.to_string())?;
         rows.collect::<Result<Vec<_>, _>>()

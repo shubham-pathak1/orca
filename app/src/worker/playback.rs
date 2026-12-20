@@ -230,7 +230,7 @@ impl PlaybackState {
             CollectionAction::AddToQueue => {
                 let mut all = collection;
                 all.search.clear();
-                let targets = backend.context_paths(&all)?;
+                let targets = backend.context_entries(&all)?;
                 cancel_preload(&mut self.preloaded, &mut self.planned_navigation, || {
                     if audio {
                         backend.playback_command(PlaybackCommand::ClearQueued)
@@ -238,11 +238,9 @@ impl PlaybackState {
                         Ok(())
                     }
                 })?;
-                for target in targets {
-                    if target != self.path && !self.navigation.manual.contains(&target) {
-                        self.add_queue_entry(backend, target)?;
-                    }
-                }
+                self.edit_queues(|navigation, current| {
+                    navigation.append_collection(current, &targets);
+                });
             }
             _ => {}
         }
