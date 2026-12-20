@@ -31,6 +31,8 @@ impl Backend {
             ended: state.ended,
             ended_generation: state.ended_generation,
             track_generation: state.track_generation,
+            track_request_id: state.track_request_id,
+            error_request_id: state.error_request_id,
             transitioned: self.transitioned.load(Ordering::Relaxed),
             error: self.scan.error.lock().map_err(|e| e.to_string())?.clone(),
             output_revision: state.output.revision,
@@ -126,6 +128,10 @@ impl Backend {
             Ok(())
         };
         let cmd = match command {
+            PlaybackCommand::TrackedPlay { path, id, advance } => {
+                validate_path(&path)?;
+                AudioCommand::TrackedPlay { path, id, advance }
+            }
             PlaybackCommand::Play(path) => {
                 validate_path(&path)?;
                 AudioCommand::Play(path)

@@ -73,6 +73,8 @@ pub struct Snapshot {
     pub ended: u64,
     pub ended_generation: u64,
     pub track_generation: u64,
+    pub track_request_id: u64,
+    pub error_request_id: u64,
     pub transitioned: u64,
     pub error: String,
     pub output: OutputStatus,

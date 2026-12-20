@@ -39,6 +39,8 @@ pub(super) struct PlaybackState {
     pub navigation: Navigation,
     pub path: String,
     pub requested: String,
+    pub request_id: u64,
+    pub pending_plans: Vec<(u64, PendingSession)>,
     pub pending_session: Option<PendingSession>,
     pub observed_position: u64,
     pub preloaded: String,

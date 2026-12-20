@@ -1,4 +1,5 @@
 //! Run the service request loop and coordinate catalog, playback and scan state.
+use super::observation::PlaybackObservation;
 use super::state::{AutomaticArtworkControl, CatalogState, PlaybackState};
 use super::{catalog_letter_index, metadata, shutdown_state};
 use crate::jobs::LatestJob;
@@ -227,6 +228,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             playback.stop_requested = true;
                             playback.requested.clear();
                             playback.pending_session = None;
+                            playback.pending_plans.clear();
                         }
                     }
                     Request::Seek { path, position_ms } if audio => {
@@ -723,6 +725,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                     playback.path.clear();
                     playback.requested.clear();
                     playback.pending_session = None;
+                    playback.pending_plans.clear();
                     playback.preloaded.clear();
                     playback.planned_navigation = None;
                     revision.fetch_add(1, Ordering::Relaxed);
@@ -748,139 +751,23 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                 if !snapshot.path.is_empty() {
                     startup_restore = None;
                 }
-                if snapshot.output_revision != playback.output_revision {
-                    playback.output_revision = snapshot.output_revision;
-                    playback.preloaded.clear();
-                    playback.planned_navigation = None;
-                }
-                // Audio commands are asynchronous: preserve the user's requested
-                // volume while restoration or decoding is still in progress.
+                // Keep the requested volume while audio commands are still in flight.
                 if audio {
                     snapshot.volume = session.volume;
                 }
-                if !playback.stopping_removed.is_empty() {
-                    if snapshot.path == playback.stopping_removed {
-                        snapshot.path.clear();
-                        snapshot.playing = false;
-                        snapshot.position_ms = 0;
-                        snapshot.duration_ms = 0;
-                        snapshot.ended = playback.ended;
-                    } else {
-                        playback.stopping_removed.clear();
-                    }
-                }
-                let had_pending_track = !playback.requested.is_empty();
-                for error in playback
-                    .collect_errors(&snapshot, |path| backend.id_for_path(path).ok().flatten())
-                {
-                    let _ = events.send(Event::Error(error));
-                }
-                if had_pending_track
-                    && playback.requested.is_empty()
-                    && window_open
-                    && snapshot.path == playback.path
-                {
-                    playback.publish_queue(&backend, &events, &playback.path);
-                }
-                let started_track = snapshot.track_generation != playback.track_generation;
-                playback.track_generation = snapshot.track_generation;
-                if snapshot.path.is_empty()
-                    || (started_track && snapshot.path == playback.requested)
-                {
-                    playback.stop_requested = false;
-                }
-                if started_track && snapshot.path == playback.requested {
-                    playback.requested.clear();
-                    playback.pending_session = None;
-                }
-                playback.observed_position = snapshot.position_ms;
-                if snapshot.transitioned != playback.transitioned {
-                    playback.transitioned = snapshot.transitioned;
-                    if snapshot.path == playback.preloaded {
-                        if let Some(planned) = playback.planned_navigation.take() {
-                            playback.navigation = planned;
-                        }
-                    }
-                    playback.planned_navigation = None;
-                    playback.preloaded.clear();
-                }
-                if snapshot.path != playback.path {
-                    playback.path = snapshot.path.clone();
-                    let was_manual = playback.navigation.manual.contains(&playback.path);
-                    playback.navigation.record(&playback.path);
-                    if let Some(id) = backend.id_for_path(&playback.path).ok().flatten() {
-                        playback.navigation.mark_id(id, was_manual);
-                    }
-                    if !playback.path.is_empty() {
-                        let at = revision.fetch_add(1, Ordering::Relaxed) + 1;
-                        if let Ok(track) = backend.track(&playback.path) {
-                            let _ = events.send(Event::Now(track));
-                        }
-                        if window_open {
-                            analysis_jobs.submit((at, playback.path.clone(), false));
-                            if audio {
-                                lyrics_jobs.submit((at, playback.path.clone(), false));
-                            }
-                            playback.publish_queue(&backend, &events, &playback.path);
-                        }
-                    } else {
-                        revision.fetch_add(1, Ordering::Relaxed);
-                        let _ = events.send(Event::Now(Track::default()));
-                    }
-                }
-                let end_changed = snapshot.ended != playback.ended;
-                playback.ended = snapshot.ended;
-                if end_changed
-                    && snapshot.ended_generation == snapshot.track_generation
-                    && !snapshot.path.is_empty()
-                    && !snapshot.playing
-                    && playback.requested.is_empty()
-                    && !playback.stop_requested
-                {
-                    let mut planned = playback.navigation.clone();
-                    if let Some(next) = planned.next_available(
-                        &playback.path,
-                        false,
-                        true,
-                        |id| backend.path_for_id(id).ok().flatten(),
-                        |path| std::path::Path::new(path).is_file(),
-                    ) {
-                        let was_manual = planned.manual.contains(&next);
-                        if let Err(error) = playback.submit_play(planned, next, |target| {
-                            backend.playback_command(PlaybackCommand::Advance(target.into()))
-                        }) {
-                            let _ = events.send(Event::Error(error));
-                        } else if let Some(id) =
-                            backend.id_for_path(&playback.requested).ok().flatten()
-                        {
-                            playback.navigation.mark_id(id, was_manual);
-                        }
-                    }
-                }
-                if audio
-                    && settings.gapless
-                    && snapshot.playing
-                    && snapshot.duration_ms > 0
-                    && snapshot.duration_ms.saturating_sub(snapshot.position_ms) <= 5000
-                    && playback.preloaded.is_empty()
-                {
-                    let mut planned = playback.navigation.clone();
-                    if let Some(next) = planned.next_available(
-                        &playback.path,
-                        false,
-                        true,
-                        |id| backend.path_for_id(id).ok().flatten(),
-                        |path| std::path::Path::new(path).is_file(),
-                    ) {
-                        if backend
-                            .playback_command(PlaybackCommand::QueueNext((&next).into()))
-                            .is_ok()
-                        {
-                            playback.preloaded = next;
-                            playback.planned_navigation = Some(planned);
-                        }
-                    }
-                }
+                playback.observe(
+                    &mut snapshot,
+                    PlaybackObservation {
+                        backend: &backend,
+                        events: &events,
+                        revision: &revision,
+                        analysis_jobs: &analysis_jobs,
+                        lyrics_jobs: &lyrics_jobs,
+                        audio,
+                        window_open,
+                        gapless: settings.gapless,
+                    },
+                );
                 let finished_scan = !snapshot.scanning && active_scan.take().is_some();
                 if snapshot.revision != last_revision {
                     last_revision = snapshot.revision;

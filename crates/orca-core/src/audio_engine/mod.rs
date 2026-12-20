@@ -31,6 +31,12 @@ pub struct PlaybackState {
     #[serde(default)]
     pub track_generation: u64,
     #[serde(default)]
+    pub track_request_id: u64,
+    #[serde(default)]
+    pub error_request_id: u64,
+    #[serde(skip)]
+    active_request_id: u64,
+    #[serde(default)]
     pub ended_generation: u64,
     #[serde(default)]
     pub ended: u64,
@@ -51,6 +57,9 @@ impl Default for PlaybackState {
             is_playing: false,
             volume: 1.0,
             track_generation: 0,
+            track_request_id: 0,
+            error_request_id: 0,
+            active_request_id: 0,
             ended_generation: 0,
             ended: 0,
             error: String::new(),
@@ -63,6 +72,7 @@ impl Default for PlaybackState {
 impl PlaybackState {
     fn advance_track_generation(&mut self) {
         self.track_generation = self.track_generation.wrapping_add(1);
+        self.track_request_id = self.active_request_id;
     }
 
     fn finish_track(&mut self) {
@@ -82,6 +92,7 @@ fn report_playback_error(
     if let Ok(mut state) = state.lock() {
         state.error = format!("playback:{action}:{detail}");
         state.error_revision = state.error_revision.wrapping_add(1);
+        state.error_request_id = state.active_request_id;
         if stopped {
             state.is_playing = false;
         }
@@ -103,7 +114,12 @@ impl Default for VisualizerData {
 }
 
 pub enum AudioCommand {
-    Play(String),            // Clears the active and preloaded sinks.
+    Play(String), // Clears the active and preloaded sinks.
+    TrackedPlay {
+        path: String,
+        id: u64,
+        advance: bool,
+    },
     Advance(String),         // Automatic start after a natural track end.
     PlayQueued(String, u64), // Deferred exclusive-rate transition, guarded by source generation.
     LoadPaused(String, Duration),
@@ -130,6 +146,19 @@ pub enum AudioCommand {
 }
 
 impl AudioCommand {
+    fn begin_tracked(self, state: &Arc<Mutex<PlaybackState>>) -> Self {
+        match self {
+            Self::TrackedPlay { path, id, advance } => {
+                state.lock().unwrap().active_request_id = id;
+                if advance {
+                    Self::Advance(path)
+                } else {
+                    Self::Play(path)
+                }
+            }
+            command => command,
+        }
+    }
     fn is_stale_seek(&self, current_path: Option<&str>) -> bool {
         matches!(self, Self::SeekTrack { path, .. } if Some(path.as_str()) != current_path)
     }

@@ -13,8 +13,19 @@ impl PlaybackState {
         &mut self,
         planned: Navigation,
         target: String,
-        play: impl FnOnce(&str) -> Result<(), String>,
+        play: impl FnOnce(&str, u64) -> Result<(), String>,
     ) -> Result<(), String> {
+        let id = self.request_id.wrapping_add(1).max(1);
+        let previous_plan = (!self.requested.is_empty()).then(|| {
+            (
+                self.request_id,
+                PendingSession {
+                    path: self.requested.clone(),
+                    position: 0,
+                    navigation: self.navigation.clone(),
+                },
+            )
+        });
         let previous = self.pending_session.is_none().then(|| PendingSession {
             path: self.path.clone(),
             position: self.observed_position,
@@ -25,8 +36,12 @@ impl PlaybackState {
             &mut self.requested,
             planned,
             target,
-            play,
+            |path| play(path, id),
         )?;
+        if let Some(plan) = previous_plan {
+            self.pending_plans.push(plan);
+        }
+        self.request_id = id;
         if let Some(previous) = previous {
             self.pending_session = Some(previous);
         }
@@ -38,8 +53,16 @@ impl PlaybackState {
         snapshot: &'a Snapshot,
         startup_restore: Option<&'a (String, u64)>,
     ) -> (&'a str, u64, &'a Navigation) {
-        let just_started =
-            snapshot.path == self.requested && snapshot.track_generation != self.track_generation;
+        let just_started = self.request_started(snapshot);
+        if let Some((_, plan)) = self
+            .pending_plans
+            .iter()
+            .find(|(id, _)| *id == snapshot.track_request_id)
+        {
+            if snapshot.path == plan.path {
+                return (&plan.path, snapshot.position_ms, &plan.navigation);
+            }
+        }
         if let Some(pending) = self.pending_session.as_ref().filter(|_| !just_started) {
             let position = if snapshot.path == pending.path {
                 snapshot.position_ms
@@ -71,6 +94,27 @@ impl PlaybackState {
         (path, position, navigation)
     }
 
+    pub(super) fn request_started(&self, snapshot: &Snapshot) -> bool {
+        !self.requested.is_empty()
+            && snapshot.track_request_id == self.request_id
+            && snapshot.path == self.requested
+            && snapshot.track_generation != self.track_generation
+    }
+
+    pub(super) fn observe_intermediate(&mut self, snapshot: &Snapshot) {
+        let Some(index) = self
+            .pending_plans
+            .iter()
+            .position(|(id, plan)| *id == snapshot.track_request_id && plan.path == snapshot.path)
+        else {
+            return;
+        };
+        let (_, mut plan) = self.pending_plans.remove(index);
+        self.pending_plans.drain(..index);
+        plan.position = snapshot.position_ms;
+        self.pending_session = Some(plan);
+    }
+
     pub(super) fn publish_queue(&self, backend: &Backend, events: &Sender<Event>, current: &str) {
         let tracks = self
             .navigation
@@ -100,20 +144,29 @@ impl PlaybackState {
     ) -> Vec<String> {
         let errors = self.errors.collect(snapshot);
         if !self.requested.is_empty()
-            && (snapshot.path != self.requested
-                || snapshot.track_generation == self.track_generation)
+            && snapshot.error_request_id == self.request_id
+            && !self.request_started(snapshot)
             && errors.iter().any(|error| {
                 error.starts_with("playback:play:")
                     || error.starts_with("playback:restore:")
-                    || (error.starts_with("output:")
+                    || ((error.starts_with("output:") || error.starts_with("playback:output:"))
                         && snapshot.output.sample_rate == 0
                         && !snapshot.output.switching)
             })
         {
             self.requested.clear();
-            if let Some(previous) = self.pending_session.take() {
+            if let Some((_, plan)) = self
+                .pending_plans
+                .iter()
+                .rev()
+                .find(|(id, _)| *id == snapshot.track_request_id)
+            {
+                self.navigation = plan.navigation.clone();
+                self.pending_session = None;
+            } else if let Some(previous) = self.pending_session.take() {
                 self.navigation = previous.navigation;
             }
+            self.pending_plans.clear();
             if !snapshot.path.is_empty() {
                 self.navigation
                     .reanchor(&snapshot.path, id_for_path(&snapshot.path));
@@ -174,8 +227,12 @@ impl PlaybackState {
             planned.compact_context(ids, play_query, id, &target);
         }
         let was_manual = planned.manual.iter().any(|path| path == &target);
-        self.submit_play(planned, target, |target| {
-            backend.playback_command(PlaybackCommand::Play((target).into()))
+        self.submit_play(planned, target, |target, id| {
+            backend.playback_command(PlaybackCommand::TrackedPlay {
+                path: target.into(),
+                id,
+                advance: false,
+            })
         })?;
         if let Some(id) = backend.id_for_path(&self.requested)? {
             self.navigation.mark_id(id, was_manual);
@@ -219,8 +276,12 @@ impl PlaybackState {
                     };
                     let mut planned = self.navigation.clone();
                     planned.compact_context(ids, collection, id, &target);
-                    self.submit_play(planned, target, |target| {
-                        backend.playback_command(PlaybackCommand::Play((target).into()))
+                    self.submit_play(planned, target, |target, id| {
+                        backend.playback_command(PlaybackCommand::TrackedPlay {
+                            path: target.into(),
+                            id,
+                            advance: false,
+                        })
                     })?;
                     self.navigation.mark_id(id, false);
                     self.preloaded.clear();
@@ -307,8 +368,12 @@ impl PlaybackState {
                     |path| std::path::Path::new(path).is_file(),
                 ) {
                     let was_manual = planned.manual.contains(&next);
-                    self.submit_play(planned, next, |target| {
-                        backend.playback_command(PlaybackCommand::Play((target).into()))
+                    self.submit_play(planned, next, |target, id| {
+                        backend.playback_command(PlaybackCommand::TrackedPlay {
+                            path: target.into(),
+                            id,
+                            advance: false,
+                        })
                     })?;
                     if let Some(id) = backend.id_for_path(&self.requested)? {
                         self.navigation.mark_id(id, was_manual);
@@ -364,8 +429,12 @@ impl PlaybackState {
             QueueAction::Play(source) if audio => {
                 let planned = self.navigation.clone();
                 let was_manual = planned.manual.contains(&source);
-                self.submit_play(planned, source, |target| {
-                    backend.playback_command(PlaybackCommand::Play((target).into()))
+                self.submit_play(planned, source, |target, id| {
+                    backend.playback_command(PlaybackCommand::TrackedPlay {
+                        path: target.into(),
+                        id,
+                        advance: false,
+                    })
                 })?;
                 if let Some(id) = backend.id_for_path(&self.requested)? {
                     self.navigation.mark_id(id, was_manual);
@@ -392,7 +461,15 @@ impl PlaybackState {
     }
 
     fn edit_queues(&mut self, mut edit: impl FnMut(&mut Navigation, &str)) {
-        edit(&mut self.navigation, &self.path);
+        let current = if self.requested.is_empty() {
+            &self.path
+        } else {
+            &self.requested
+        };
+        edit(&mut self.navigation, current);
+        for (_, plan) in &mut self.pending_plans {
+            edit(&mut plan.navigation, &plan.path);
+        }
         if let Some(previous) = &mut self.pending_session {
             edit(&mut previous.navigation, &previous.path);
         }

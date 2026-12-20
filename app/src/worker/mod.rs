@@ -3,6 +3,7 @@ mod background;
 mod catalog;
 mod library;
 mod metadata;
+mod observation;
 mod playback;
 mod state;
 use crate::jobs::{latest_channel, LatestJob};

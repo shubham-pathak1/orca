@@ -248,6 +248,7 @@ pub(super) fn run<F: Fn(&str, u64)>(
             },
         };
         if let Some(command) = command {
+            let command = command.begin_tracked(state);
             if command.is_stale_seek(player.path.as_deref()) {
                 continue;
             }

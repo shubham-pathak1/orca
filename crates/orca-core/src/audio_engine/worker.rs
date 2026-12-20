@@ -215,6 +215,7 @@ where
             };
 
             if let Some(mut cmd) = msg {
+                cmd = cmd.begin_tracked(&thread_state);
                 let queued_transition = matches!(
                     &cmd,
                     AudioCommand::PlayQueued(_, _) | AudioCommand::Advance(_)
@@ -514,6 +515,9 @@ where
                     }
                 );
                 match cmd {
+                    AudioCommand::TrackedPlay { .. } => {
+                        unreachable!("tracked play normalized above")
+                    }
                     AudioCommand::PlayQueued(_, _) => {
                         unreachable!("queued starts are normalized above")
                     }
@@ -1088,6 +1092,7 @@ where
                         state.output.error = error.clone();
                         state.error = format!("output:{error}");
                         state.error_revision = state.error_revision.wrapping_add(1);
+                        state.error_request_id = state.active_request_id;
                     }
                     let _ = thread_tx.send(AudioCommand::SetOutput(OutputConfig::default()));
                     // Force recovery even when the failed endpoint was already default.
