@@ -441,9 +441,13 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             }
                         }
                     }
-                    Request::Context(target) => {
-                        let _ = events.send(Event::Playlists(backend.groups("playlists", "")?));
-                        let _ = events.send(Event::Context(backend.track(&target)?));
+                    Request::Context(target, at) => {
+                        let result = (|| {
+                            let groups = backend.groups("playlists", "")?;
+                            let _ = events.send(Event::Playlists(groups));
+                            backend.track(&target)
+                        })();
+                        let _ = events.send(Event::Context(at, result));
                     }
                     Request::PlaylistRange {
                         query,
@@ -485,12 +489,23 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         let liked = !backend.is_song_liked(song_id)?;
                         backend.set_song_liked(song_id, liked)?;
                         let _ = events.send(Event::LikedStatus(song_id, liked));
-                        let _ = events.send(Event::PlaylistChanged(
-                            orca_services::types::PlaylistChange::Membership,
-                        ));
+                        let _ = events.send(Event::PlaylistChanged {
+                            change: orca_services::types::PlaylistChange::Membership,
+                            id: None,
+                        });
                         reconcile = true;
                     }
                     Request::Playlist(edit) => {
+                        let id = match &edit {
+                            orca_services::types::PlaylistEdit::Rename { id, .. }
+                            | orca_services::types::PlaylistEdit::Delete { id } => Some(*id),
+                            _ => None,
+                        };
+                        let editor_save = matches!(
+                            &edit,
+                            orca_services::types::PlaylistEdit::Create { .. }
+                                | orca_services::types::PlaylistEdit::Rename { .. }
+                        );
                         let removed_likes = match &edit {
                             orca_services::types::PlaylistEdit::RemoveMany {
                                 id: None,
@@ -501,7 +516,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         let action = match backend.edit_playlist(edit) {
                             Ok(action) => action,
                             Err(error) => {
-                                let _ = events.send(Event::PlaylistFailed(error));
+                                let _ = events.send(Event::PlaylistFailed(error, editor_save));
                                 return Ok(());
                             }
                         };
@@ -515,8 +530,8 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         for song_id in removed_likes {
                             let _ = events.send(Event::LikedStatus(song_id, false));
                         }
+                        let _ = events.send(Event::PlaylistChanged { change: action, id });
                         let _ = events.send(Event::Playlists(backend.groups("playlists", "")?));
-                        let _ = events.send(Event::PlaylistChanged(action));
                     }
                     Request::Settings(value) => {
                         if audio && settings.output != value.output {

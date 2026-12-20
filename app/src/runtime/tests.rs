@@ -231,7 +231,19 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     ui.dialogs().set_playlist_dialog(true);
     ui.dialogs().set_playlist_saving(true);
     events
-        .send(Event::PlaylistFailed("playlist name already exists".into()))
+        .send(Event::PlaylistChanged {
+            change: crate::protocol::PlaylistChange::Membership,
+            id: None,
+        })
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(ui.dialogs().get_playlist_dialog());
+    assert!(ui.dialogs().get_playlist_saving());
+    events
+        .send(Event::PlaylistFailed(
+            "playlist name already exists".into(),
+            true,
+        ))
         .unwrap();
     event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
     assert!(ui.dialogs().get_playlist_dialog());
@@ -239,15 +251,17 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
         !ui.dialogs().get_playlist_saving(),
         "a failed playlist save must allow the user to correct and retry"
     );
+    ui.dialogs().set_playlist_dialog(false);
     let browses = Rc::new(Cell::new(0));
     let counter = browses.clone();
     ui.library()
         .on_browse(move || counter.set(counter.get() + 1));
     ui.shell().set_view("songs".into());
     events
-        .send(Event::PlaylistChanged(
-            crate::protocol::PlaylistChange::Membership,
-        ))
+        .send(Event::PlaylistChanged {
+            change: crate::protocol::PlaylistChange::Membership,
+            id: None,
+        })
         .unwrap();
     event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
     assert_eq!(
@@ -257,13 +271,56 @@ pub(crate) fn verify_completions(ui: &OrcaWindow) {
     );
     ui.shell().set_view("playlists".into());
     events
-        .send(Event::PlaylistChanged(
-            crate::protocol::PlaylistChange::Membership,
-        ))
+        .send(Event::PlaylistChanged {
+            change: crate::protocol::PlaylistChange::Membership,
+            id: None,
+        })
         .unwrap();
     event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
     assert_eq!(browses.get(), 1, "liked playlists must still update");
     ui.shell().set_view("songs".into());
+    ui.dialogs().invoke_dismiss_track_menu();
+    let stale_menu = ui.dialogs().get_menu_revision();
+    ui.dialogs().invoke_dismiss_track_menu();
+    let current_menu = ui.dialogs().get_menu_revision();
+    ui.dialogs().set_menu_pending(true);
+    events
+        .send(Event::Context(
+            stale_menu,
+            Ok(Track {
+                id: 1,
+                ..Default::default()
+            }),
+        ))
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(!ui.dialogs().get_menu_open());
+    assert!(ui.dialogs().get_menu_pending());
+    events
+        .send(Event::Context(
+            current_menu,
+            Ok(Track {
+                id: 2,
+                ..Default::default()
+            }),
+        ))
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert!(ui.dialogs().get_menu_open());
+    assert_eq!(ui.dialogs().get_menu_song().id, 2);
+    ui.dialogs().invoke_dismiss_track_menu();
+    let go_backs = Rc::new(Cell::new(0));
+    let go_back_counter = go_backs.clone();
+    ui.library()
+        .on_go_back(move || go_back_counter.set(go_back_counter.get() + 1));
+    events
+        .send(Event::PlaylistChanged {
+            change: crate::protocol::PlaylistChange::Deleted,
+            id: Some(42),
+        })
+        .unwrap();
+    event_dispatch::drain_events(ui, &models, &None, &Cell::new(0), &Cell::new(0));
+    assert_eq!(go_backs.get(), 0);
     // Test completion ownership, without timing a large asset decode in debug.
     models.worker.latest_query.store(2, Ordering::Relaxed);
     ui.library().set_catalog_loading(true);

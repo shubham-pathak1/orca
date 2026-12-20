@@ -357,6 +357,13 @@ export global DialogState {
     in-out property <int> editor-cover-revision;
     in-out property <string> editor-status;
     in-out property <bool> menu-open;
+    in-out property <bool> menu-pending;
+    in-out property <int> menu-revision;
+    public function dismiss-track-menu() {
+        menu-open=false;
+        menu-pending=false;
+        menu-revision=menu-revision+1;
+    }
     in-out property <Song> menu-song;
     in-out property<float> playlist-picker-x;
     in-out property<float> playlist-picker-y;

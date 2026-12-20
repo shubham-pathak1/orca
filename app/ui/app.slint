@@ -50,7 +50,7 @@ export component OrcaWindow inherits Window {
     private property <length> sidebar-width: PreferencesState.icon-sidebar ? 56px : 132px;
     private property<string> active-view: AppState.view;
     changed active-view=>{
-        DialogState.menu-open=false;
+        DialogState.dismiss-track-menu();
         DialogState.collection-menu-open=false;
         if AppState.view=="settings" || AppState.view=="songs" {
             LibraryState.detail-key="";
@@ -59,7 +59,10 @@ export component OrcaWindow inherits Window {
     private property<string> selection-context: AppState.view+":"+LibraryState.detail-key;
     changed selection-context=>{
         LibraryState.playlist-selection("cancel",0);
+        DialogState.dismiss-track-menu();
     }
+    private property<bool> full-player-open: PlayerState.full-player;
+    changed full-player-open=>{ DialogState.dismiss-track-menu(); }
     private property<bool> dialog-active: AppState.modal-open;
     changed dialog-active=>{
         if !AppState.modal-open {
@@ -490,9 +493,9 @@ export component OrcaWindow inherits Window {
             x: DialogState.playlist-picker-x>0 ? clamp(DialogState.playlist-picker-x*1px - self.width/2+20px,16px,root.width - self.width - 16px) : root.width - self.width - 24px;
             y: DialogState.playlist-picker-y>0 ? clamp(DialogState.playlist-picker-y*1px - self.height - 12px,16px,root.height - self.height - 16px) : PlayerState.full-player ? 104px : root.height - root.player-height - self.height - 12px;
         }
-        if DialogState.menu-open: TouchArea {
+        if DialogState.menu-open || DialogState.menu-pending: TouchArea {
             clicked => {
-                DialogState.menu-open=false;
+                DialogState.dismiss-track-menu();
             }
         }
         if DialogState.menu-open: TrackMenu {

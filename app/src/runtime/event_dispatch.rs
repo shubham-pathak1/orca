@@ -281,9 +281,17 @@ pub(super) fn drain_events(
             {
                 lyric_renderer.borrow_mut().set_romanization(romanized);
             }
-            Event::Context(track) => {
-                ui.dialogs().set_menu_song(models::text_song(&track, 0));
-                ui.dialogs().set_menu_open(true);
+            Event::Context(at, result)
+                if ui.dialogs().get_menu_pending() && ui.dialogs().get_menu_revision() == at =>
+            {
+                ui.dialogs().set_menu_pending(false);
+                match result {
+                    Ok(track) => {
+                        ui.dialogs().set_menu_song(models::text_song(&track, 0));
+                        ui.dialogs().set_menu_open(true);
+                    }
+                    Err(error) => ui.shell().set_error(errors::friendly(&error).into()),
+                }
             }
             Event::Playlists(items) => {
                 ui.library().set_playlists(
@@ -437,23 +445,37 @@ pub(super) fn drain_events(
                     ui.shell().set_error(errors::friendly(&error).into());
                 }
             }
-            Event::PlaylistChanged(result) => {
-                ui.dialogs().set_playlist_saving(false);
-                ui.dialogs().set_playlist_dialog(false);
-                if result == crate::protocol::PlaylistChange::Deleted {
-                    ui.library().invoke_go_back();
-                } else if result == crate::protocol::PlaylistChange::Renamed {
-                    ui.library()
-                        .set_detail_title(ui.dialogs().get_playlist_name());
-                    ui.library().invoke_browse();
-                } else if result != crate::protocol::PlaylistChange::Membership
-                    || ui.shell().get_view() == "playlists"
+            Event::PlaylistChanged { change: result, id } => {
+                let matching_detail = ui.shell().get_view() == "playlists"
+                    && id.is_some_and(|id| {
+                        ui.library().get_detail_key().parse::<i64>().ok() == Some(id)
+                    });
+                let editor_saving = ui.dialogs().get_playlist_saving();
+                if matches!(
+                    result,
+                    crate::protocol::PlaylistChange::Created
+                        | crate::protocol::PlaylistChange::Renamed
+                ) && ui.dialogs().get_playlist_saving()
                 {
+                    ui.dialogs().set_playlist_saving(false);
+                    ui.dialogs().set_playlist_dialog(false);
+                }
+                if result == crate::protocol::PlaylistChange::Deleted && matching_detail {
+                    ui.library().invoke_go_back();
+                } else if result == crate::protocol::PlaylistChange::Renamed && matching_detail {
+                    if editor_saving {
+                        ui.library()
+                            .set_detail_title(ui.dialogs().get_playlist_name());
+                    }
+                    ui.library().invoke_browse();
+                } else if ui.shell().get_view() == "playlists" {
                     ui.library().invoke_browse();
                 }
             }
-            Event::PlaylistFailed(error) => {
-                ui.dialogs().set_playlist_saving(false);
+            Event::PlaylistFailed(error, editor_save) => {
+                if editor_save {
+                    ui.dialogs().set_playlist_saving(false);
+                }
                 ui.shell().set_error(errors::friendly(&error).into());
             }
             Event::OperationFailed(request, error) => {

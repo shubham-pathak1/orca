@@ -256,8 +256,8 @@ pub(crate) fn install_keyboard(ui: &OrcaWindow, tx: std::sync::mpsc::Sender<Requ
                 ui.dialogs().set_folder_remove_path("".into());
             } else if ui.dialogs().get_playlist_picker_open() {
                 ui.dialogs().set_playlist_picker_open(false);
-            } else if ui.dialogs().get_menu_open() {
-                ui.dialogs().set_menu_open(false);
+            } else if ui.dialogs().get_menu_open() || ui.dialogs().get_menu_pending() {
+                ui.dialogs().invoke_dismiss_track_menu();
             } else if ui.dialogs().get_collection_menu_open() {
                 ui.dialogs().set_collection_menu_open(false);
             } else if ui.player().get_queue_open() {
@@ -346,7 +346,7 @@ pub(crate) fn install_keyboard(ui: &OrcaWindow, tx: std::sync::mpsc::Sender<Requ
                 ui.player().set_full_player(false);
                 ui.player().set_queue_open(false);
                 ui.dialogs().set_playlist_picker_open(false);
-                ui.dialogs().set_menu_open(false);
+                ui.dialogs().invoke_dismiss_track_menu();
                 ui.dialogs().set_collection_menu_open(false);
                 ui.library().invoke_navigate_page("settings".into());
                 ui.library().invoke_browse();
@@ -363,7 +363,7 @@ pub(crate) fn install_keyboard(ui: &OrcaWindow, tx: std::sync::mpsc::Sender<Requ
                 ui.shell().set_search_focus_pending(true);
                 ui.player().set_full_player(false);
                 ui.player().set_queue_open(false);
-                ui.dialogs().set_menu_open(false);
+                ui.dialogs().invoke_dismiss_track_menu();
                 let weak = ui.as_weak();
                 slint::Timer::single_shot(Duration::from_millis(1), move || {
                     if let Some(ui) = weak.upgrade() {
@@ -395,10 +395,18 @@ pub(crate) fn install(ui: &OrcaWindow, tx: std::sync::mpsc::Sender<Request>) {
         let weak = ui.as_weak();
         ui.dialogs().on_menu(move |path, x, y| {
             if let Some(ui) = weak.upgrade() {
+                let dialogs = ui.dialogs();
+                dialogs.invoke_dismiss_track_menu();
+                dialogs.set_menu_pending(true);
                 ui.dialogs().set_menu_x(x);
                 ui.dialogs().set_menu_y(y);
+                if tx
+                    .send(Request::Context(path.into(), dialogs.get_menu_revision()))
+                    .is_err()
+                {
+                    dialogs.invoke_dismiss_track_menu();
+                }
             }
-            let _ = tx.send(Request::Context(path.into()));
         });
     }
 }

@@ -82,7 +82,7 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
                 return;
             };
 
-            ui.dialogs().set_menu_open(false);
+            ui.dialogs().invoke_dismiss_track_menu();
             if matches!(ui.shell().get_view().as_str(), "composers" | "years") {
                 return;
             }
