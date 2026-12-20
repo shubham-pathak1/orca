@@ -1,6 +1,7 @@
 import { LibraryState, PreferencesState } from "state.slint";
 import { TextButton } from "controls.slint";
-import { CatalogView, CatalogDetails } from "library.slint";
+import { CatalogView } from "library.slint";
+import { CatalogDetails } from "library_details.slint";
 export component FoldersView inherits Rectangle {
     if LibraryState.detail-key!="": CatalogDetails {
     }

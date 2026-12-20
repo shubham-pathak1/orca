@@ -1,0 +1,375 @@
+import { LineEdit, TextEdit, ScrollView, ListView, ComboBox } from "std-widgets.slint";
+import { AppState, LibraryState, PlayerState, LyricsState, PreferencesState, DialogState } from "state.slint";
+import { Icons } from "icons.slint";
+import { TextButton, IconButton, CoverImage, ActionFocus } from "controls.slint";
+component Field inherits VerticalLayout {
+    public function focus-input() {
+        input.focus();
+    }
+    in property<string> label;
+    in-out property<string> value;
+    callback edited();
+    spacing: 4px;
+    Text {
+        text: root.label;
+        color: PreferencesState.ink.with-alpha(PreferencesState.light-theme ? max(0.65,0.6275) : 0.6275);
+        font-size: 12px;
+    }
+    input:=LineEdit {
+        accessible-label: root.label;
+        read-only: DialogState.editor-saving;
+        changed has-focus=>{
+            AppState.text-input-focused=self.has-focus;
+        }
+        height: 36px;
+        text<=>root.value;
+        edited=>{
+            root.edited();
+        }
+    }
+}
+
+export component EditableCover inherits Rectangle {
+    in property<image> artwork;
+    in property<bool> missing;
+    in property<bool> round;
+    in property<bool> enabled: true;
+    in property<bool> can-remove: true;
+    callback replace;
+    callback remove;
+    border-radius: root.round ? root.width/2 : 6px;
+    clip: true;
+    CoverImage {
+        width: parent.width;
+        height: parent.height;
+        artwork: root.artwork;
+        missing: root.missing;
+        image-fit: cover;
+    }
+    hover:=TouchArea {
+    }
+    private property<bool> editing: hover.has-hover || change.has-hover || discard.has-hover || AppState.keyboard-navigation;
+    Rectangle {
+        visible: root.editing;
+        background: #00000066;
+    }
+    HorizontalLayout {
+        x: parent.width - 76px;
+        y: parent.height - 40px;
+        width: 72px;
+        height: 32px;
+        spacing: 8px;
+        change:=IconButton {
+            dialog-control: true;
+            label: "Replace cover";
+            visible: root.editing;
+            enabled: root.enabled;
+            width: 32px;
+            height: 32px;
+            icon-size: 16px;
+            round: true;
+            icon: Icons.image;
+            primary: true;
+            clicked=>{
+                root.replace();
+            }
+        }
+        discard:=IconButton {
+            dialog-control: true;
+            label: "Remove cover";
+            visible: root.editing;
+            enabled: root.enabled && root.can-remove;
+            width: 32px;
+            height: 32px;
+            icon-size: 16px;
+            round: true;
+            icon: Icons.trash;
+            dark: true;
+            background: #000000b8;
+            clicked=>{
+                root.remove();
+            }
+        }
+    }
+}
+
+export component MetadataEditor inherits Rectangle {
+    private property<bool> advanced-open: false;
+    init=>{
+        title-field.focus-input();
+    }
+    background: PreferencesState.panel;
+    border-radius: 6px;
+    border-color: PreferencesState.ink.with-alpha(0.1255);
+    border-width: 1px;
+    HorizontalLayout {
+        spacing: 0;
+        if root.width>=760px: Rectangle {
+            width: 240px;
+            background: PreferencesState.ink.with-alpha(0.0235);
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                alignment: start;
+                EditableCover {
+                    height: 200px;
+                    artwork: DialogState.editor-cover;
+                    missing: DialogState.editor-cover-missing;
+                    enabled: !DialogState.editor-busy;
+                    can-remove: !DialogState.editor-cover-missing;
+                    replace=>{
+                        DialogState.metadata-action("pick-cover","");
+                    }
+                    remove=>{
+                        DialogState.metadata-action("remove-cover","");
+                    }
+                }
+                Text {
+                    text: DialogState.draft.title;
+                    color: PreferencesState.ink;
+                    font-size: 18px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Text {
+                    text: DialogState.draft.artist;
+                    color: PreferencesState.ink.with-alpha(PreferencesState.light-theme ? max(0.65,0.5020) : 0.5020);
+                    font-size: 14px;
+                    overflow: elide;
+                }
+                TextButton {
+                    dialog-control: true;
+                    text: "Find cover online";
+                    enabled: !DialogState.editor-busy;
+                    clicked=>{
+                        DialogState.metadata-action("fetch-cover","");
+                    }
+                }
+                Text {
+                    text: DialogState.editor-status;
+                    color: PreferencesState.ink.with-alpha(PreferencesState.light-theme ? max(0.65,0.5647) : 0.5647);
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        Rectangle {
+            ScrollView {
+                x: 0px;
+                y: 0px;
+                height: parent.height - 68px;
+                horizontal-scrollbar-policy: always-off;
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 16px;
+                    alignment: start;
+                    HorizontalLayout {
+                        Text {
+                            text: "Edit metadata";
+                            color: PreferencesState.ink;
+                            font-size: 24px;
+                            font-weight: 700;
+                        }
+                        IconButton {
+                            label: "Close";
+                            dialog-control: true;
+                            icon: Icons.close;
+                            enabled: !DialogState.editor-saving;
+                            clicked=>{
+                                DialogState.metadata-open=false;
+                            }
+                        }
+                    }
+                    if root.width<760px: VerticalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        EditableCover {
+                            width: 96px;
+                            height: 96px;
+                            artwork: DialogState.editor-cover;
+                            missing: DialogState.editor-cover-missing;
+                            enabled: !DialogState.editor-busy;
+                            can-remove: !DialogState.editor-cover-missing;
+                            replace=>{
+                                DialogState.metadata-action("pick-cover","");
+                            }
+                            remove=>{
+                                DialogState.metadata-action("remove-cover","");
+                            }
+                        }
+                        TextButton {
+                            dialog-control: true;
+                            text: "Find cover online";
+                            enabled: !DialogState.editor-busy;
+                            clicked=>{
+                                DialogState.metadata-action("fetch-cover","");
+                            }
+                        }
+                        Text {
+                            text: DialogState.editor-status;
+                            color: PreferencesState.ink.with-alpha(0.65);
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    Text {
+                        text: "Writes directly to the audio file.";
+                        color: PreferencesState.ink.with-alpha(PreferencesState.light-theme ? max(0.65,0.4392) : 0.4392);
+                        font-size: 12px;
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        title-field:=Field {
+                            label: "Title";
+                            value<=>DialogState.draft.title;
+                        }
+                        Field {
+                            label: "Artist";
+                            value<=>DialogState.draft.artist;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Field {
+                            label: "Album";
+                            value<=>DialogState.draft.album;
+                        }
+                        Field {
+                            label: "Album artist";
+                            value<=>DialogState.draft.album-artist;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Field {
+                            label: "Year";
+                            value<=>DialogState.draft.year;
+                        }
+                        Field {
+                            label: "Genre";
+                            value<=>DialogState.draft.genre;
+                        }
+                    }
+                    TextButton {
+                        dialog-control: true;
+                        text: root.advanced-open ? "Hide advanced" : "Advanced";
+                        clicked=>{
+                            root.advanced-open=!root.advanced-open;
+                        }
+                    }
+                    if root.advanced-open: VerticalLayout {
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Field {
+                                label: "Track number";
+                                value<=>DialogState.draft.track-number;
+                            }
+                            Field {
+                                label: "Disc number";
+                                value<=>DialogState.draft.disc-number;
+                            }
+                        }
+                        Field {
+                            label: "Composer";
+                            value<=>DialogState.draft.composer;
+                            edited=>{
+                                DialogState.draft.advanced-changed=true;
+                            }
+                        }
+                        Field {
+                            label: "Comment";
+                            value<=>DialogState.draft.comment;
+                            edited=>{
+                                DialogState.draft.advanced-changed=true;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                text: "Content advisory";
+                                color: PreferencesState.secondary-ink;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                            ComboBox {
+                                model: ["Unspecified","Clean","Explicit"];
+                                enabled: !DialogState.editor-saving;
+                                current-index: DialogState.draft.advisory;
+                                selected(value)=>{
+                                    DialogState.draft.advisory=self.current-index;
+                                    DialogState.draft.advanced-changed=true;
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: "LYRICS";
+                            color: PreferencesState.ink.with-alpha(PreferencesState.light-theme ? max(0.65,0.4392) : 0.4392);
+                            font-size: 12px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        TextButton {
+                            dialog-control: true;
+                            text: "Fetch lyrics";
+                            enabled: !DialogState.editor-busy;
+                            clicked=>{
+                                DialogState.metadata-action("fetch-lyrics","");
+                            }
+                        }
+                        TextButton {
+                            dialog-control: true;
+                            text: "Import .lrc";
+                            enabled: !DialogState.editor-busy;
+                            clicked=>{
+                                DialogState.metadata-action("pick-lyrics","");
+                            }
+                        }
+                    }
+                    TextEdit {
+                        accessible-label: "Lyrics";
+                        read-only: DialogState.editor-saving;
+                        edited => {
+                            DialogState.editor-lyrics-edited = true;
+                            DialogState.editor-lyrics-revision += 1;
+                        }
+                        changed has-focus=>{
+                            AppState.text-input-focused=self.has-focus;
+                        }
+                        height: 224px;
+                        text<=>DialogState.draft.lyrics;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            HorizontalLayout {
+                x: 20px;
+                y: parent.height - 56px;
+                width: parent.width - 40px;
+                height: 40px;
+                spacing: 8px;
+                alignment: end;
+                TextButton {
+                    dialog-control: true;
+                    text: "Cancel";
+                    enabled: !DialogState.editor-saving;
+                    clicked=>{
+                        DialogState.metadata-open=false;
+                    }
+                }
+                TextButton {
+                    dialog-control: true;
+                    text: DialogState.editor-saving ? "Saving…" : "Save metadata";
+                    primary: true;
+                    enabled: !DialogState.editor-busy;
+                    clicked=>{
+                        DialogState.metadata-action("save","");
+                    }
+                }
+            }
+        }
+    }
+}

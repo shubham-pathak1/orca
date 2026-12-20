@@ -1,0 +1,120 @@
+import { ScrollView, CheckBox, ComboBox, Slider, LineEdit } from "std-widgets.slint";
+import { AppState, LibraryState, PlayerState, PreferencesState, DialogState } from "state.slint";
+import { Icons } from "icons.slint";
+import { IconButton, TextButton, ToggleSwitch, AccentSlider, ActionFocus } from "controls.slint";
+export component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <string> hint;
+    if PreferencesState.show-tooltips && root.hint!="": Tooltip {
+        text: @markdown("\{root.hint}");
+    }
+    private property<bool> compact: root.width<620px;
+    height: root.compact ? description.y + description.height + 56px : max(60px,description.y + description.height + 12px);
+    Text {
+        x: 0px;
+        y: 4px;
+        height: 24px;
+        width: root.compact ? parent.width : parent.width - 260px;
+        text: root.title;
+        color: PreferencesState.ink;
+        font-weight: 600;
+        font-size: 14px*PreferencesState.scale;
+    }
+    description:=Text {
+        x: 0px;
+        y: 28px;
+        height: self.preferred-height;
+        width: root.compact ? parent.width : parent.width - 260px;
+        text: root.description;
+        color: PreferencesState.secondary-ink;
+        font-size: 14px*PreferencesState.scale;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        x: root.compact ? 0px : parent.width - 220px;
+        y: root.compact ? description.y + description.height + 8px : 4px;
+        width: 220px;
+        height: 40px;
+        @children
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: PreferencesState.ink.with-alpha(0.1020);
+    }
+}
+
+export component SectionHeading inherits Rectangle {
+    in property<string> text;
+    in property<length> text-size: 18px*PreferencesState.scale;
+    in property<length> space-after: 8px;
+    height: 8px+label.preferred-height+root.space-after;
+    label:=Text {
+        x: 0px;
+        y: 8px;
+        width: parent.width;
+        height: self.preferred-height;
+        horizontal-alignment: left;
+        text: root.text;
+        color: PreferencesState.ink;
+        font-size: root.text-size;
+        font-weight: 600;
+    }
+}
+
+component KeyCap inherits Rectangle {
+    in property<string> text;
+    width: max(24px,key.preferred-width+16px);
+    height: 26px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: PreferencesState.ink.with-alpha(0.6000);
+    background: PreferencesState.ink.with-alpha(0.0353);
+    key:=Text {
+        text: root.text;
+        color: PreferencesState.ink;
+        font-size: 11px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component ShortcutRow inherits Rectangle {
+    in property<string> title;
+    in property<[string]> keys;
+    height: 42px;
+    Text {
+        x: 16px;
+        width: parent.width - 180px;
+        text: root.title;
+        color: PreferencesState.ink;
+        font-size: 14px*PreferencesState.scale;
+        vertical-alignment: center;
+    }
+    HorizontalLayout {
+        x: parent.width - 174px;
+        width: 158px;
+        y: 8px;
+        height: 26px;
+        alignment: end;
+        spacing: 6px;
+        for key[index] in root.keys: HorizontalLayout {
+            spacing: 6px;
+            if index>0: Text {
+                text: "+";
+                color: PreferencesState.ink;
+                vertical-alignment: center;
+            }
+            KeyCap {
+                text: key;
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: PreferencesState.ink.with-alpha(0.0392);
+    }
+}

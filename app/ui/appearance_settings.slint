@@ -1,0 +1,316 @@
+import { ScrollView, CheckBox, ComboBox, Slider, LineEdit } from "std-widgets.slint";
+import { AppState, LibraryState, PlayerState, PreferencesState, DialogState } from "state.slint";
+import { Icons } from "icons.slint";
+import { IconButton, TextButton, ToggleSwitch, AccentSlider, ActionFocus } from "controls.slint";
+import { SettingRow, SectionHeading, ShortcutRow } from "settings_controls.slint";
+export component AppearanceSettings inherits VerticalLayout {
+    in property<int> tab;
+    spacing: 16px;
+    alignment: start;
+    if (root.tab==0 || LibraryState.search!="") && PreferencesState.setting-matches("Theme color scheme",LibraryState.search): Rectangle {
+        height: 140px;
+        Text {
+            x: 0px;
+            y: 4px;
+            width: parent.width;
+            height: 24px;
+            text: "Theme";
+            color: PreferencesState.ink;
+            font-weight: 600;
+            font-size: 14px*PreferencesState.scale;
+        }
+        Text {
+            x: 0px;
+            y: 28px;
+            width: parent.width;
+            height: 24px;
+            text: "Choose your preferred color scheme";
+            color: PreferencesState.ink;
+            font-size: 14px*PreferencesState.scale;
+        }
+        HorizontalLayout {
+            x: 0px;
+            y: 64px;
+            height: 46px;
+            alignment: start;
+            spacing: 8px;
+            TextButton {
+                width: 128px;
+                height: 46px;
+                text: "Dark";
+                primary: !PreferencesState.light-theme;
+                clicked=>{
+                    PreferencesState.light-theme=false;
+                    PreferencesState.save-settings();
+                }
+            }
+            TextButton {
+                width: 128px;
+                height: 46px;
+                text: "Light";
+                primary: PreferencesState.light-theme;
+                clicked=>{
+                    PreferencesState.light-theme=true;
+                    PreferencesState.save-settings();
+                }
+            }
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: PreferencesState.ink.with-alpha(0.1020);
+        }
+    }
+    if (root.tab==0 || LibraryState.search!="") && PreferencesState.setting-matches("Font preset custom browse file selected remove",LibraryState.search): font-setting:=Rectangle {
+        private property<bool> compact: self.width<440px;
+        private property<string> font-selection: PreferencesState.font-path + "|" + PreferencesState.font-family + "|" + PreferencesState.custom-font-family;
+        changed font-selection=>{
+            font-picker.current-index=PreferencesState.font-path!="" && PreferencesState.font-family==PreferencesState.custom-font-family ? 2 : PreferencesState.font-family=="" ? 1 : 0;
+        }
+        height: font-setting.compact ? 180px : 140px;
+        Text {
+            x: 0px;
+            y: 4px;
+            width: parent.width;
+            height: 24px;
+            text: "Font";
+            color: PreferencesState.ink;
+            font-weight: 600;
+            font-size: 14px*PreferencesState.scale;
+        }
+        Text {
+            x: 0px;
+            y: 28px;
+            width: parent.width;
+            height: 36px;
+            text: "Pick a preset or browse for a custom font file";
+            color: PreferencesState.ink;
+            font-size: 14px*PreferencesState.scale;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            x: 0px;
+            y: 70px;
+            width: parent.width;
+            height: 40px;
+            alignment: start;
+            spacing: 8px;
+            font-picker:=ComboBox {
+                enabled: AppState.focus-layer=="browse";
+                width: font-setting.compact ? font-setting.width - (PreferencesState.font-path!="" ? 48px : 0px) : min(280px,font-setting.width - (PreferencesState.font-path!="" ? 166px : 118px));
+                model: PreferencesState.font-path!="" ? ["Plus Jakarta Sans (Default)","System UI",PreferencesState.custom-font-family] : ["Plus Jakarta Sans (Default)","System UI"];
+                current-index: PreferencesState.font-path!="" && PreferencesState.font-family==PreferencesState.custom-font-family ? 2 : PreferencesState.font-family=="" ? 1 : 0;
+                selected(value)=>{
+                    if self.current-index==0 {
+                        PreferencesState.font-action("preset");
+                    } else if self.current-index==1 {
+                        PreferencesState.font-action("system");
+                    } else {
+                        PreferencesState.font-action("custom");
+                    }
+                }
+            }
+            if PreferencesState.font-path!="": IconButton {
+                label: "Remove custom font";
+                width: 40px;
+                height: 40px;
+                icon-size: 16px;
+                icon: Icons.close;
+                outlined: true;
+                clicked=>{
+                    PreferencesState.font-action("remove");
+                }
+            }
+            if !font-setting.compact: TextButton {
+                width: 110px;
+                height: 40px;
+                text: "Browse file";
+                clicked=>{
+                    PreferencesState.font-action("browse");
+                }
+            }
+        }
+        if font-setting.compact: TextButton {
+            x: 0px;
+            y: 114px;
+            width: 110px;
+            height: 40px;
+            text: "Browse file";
+            clicked=>{
+                PreferencesState.font-action("browse");
+            }
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: PreferencesState.ink.with-alpha(0.1020);
+        }
+    }
+    if (root.tab==0 || LibraryState.search!="") && PreferencesState.setting-matches("Font Size adjust base percentage",LibraryState.search): SettingRow {
+        title: "Font Size";
+        description: "Adjust the base font size";
+        HorizontalLayout {
+            spacing: 10px;
+            AccentSlider {
+                label: "Font size";
+                minimum: 80;
+                maximum: 120;
+                value: PreferencesState.scale*100;
+                changed(value) => {
+                    PreferencesState.scale=value/100;
+                    PreferencesState.save-settings();
+                }
+            }
+            LineEdit {
+                changed has-focus=>{
+                    AppState.text-input-focused=self.has-focus;
+                }
+                width: 58px;
+                height: 36px;
+                text: round(PreferencesState.scale*100)+"";
+                accepted(text)=>{
+                    PreferencesState.font-scale(text);
+                }
+            }
+            Text {
+                text: "%";
+                color: PreferencesState.ink;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if (root.tab==0 || LibraryState.search!="") && PreferencesState.setting-matches("Visuals Minimal text only artwork presets",LibraryState.search): Rectangle {
+        height: 120px;
+        Text {
+            x: 0px;
+            y: 0px;
+            height: 24px;
+            text: "Visuals";
+            color: PreferencesState.ink;
+            font-size: 14px*PreferencesState.scale;
+            font-weight: 600;
+        }
+        Text {
+            x: 0px;
+            y: 26px;
+            height: 28px;
+            width: parent.width;
+            text: "Choose a preset, then adjust individual options";
+            color: PreferencesState.ink;
+            font-size: 14px*PreferencesState.scale;
+        }
+        HorizontalLayout {
+            y: 64px;
+            height: 40px;
+            alignment: start;
+            spacing: 8px;
+            TextButton {
+                text: "Default";
+                primary: PreferencesState.browse-artwork && PreferencesState.compact-artwork && PreferencesState.full-artwork && !PreferencesState.blurred-background && PreferencesState.full-player-background=="dimmed-artwork" && PreferencesState.dynamic-accent;
+                clicked=>{
+                    PreferencesState.browse-artwork=true;
+                    PreferencesState.compact-artwork=true;
+                    PreferencesState.full-artwork=true;
+                    PreferencesState.blurred-background=false;
+                    PreferencesState.full-player-background="dimmed-artwork";
+                    PreferencesState.dynamic-accent=true;
+                    PreferencesState.save-settings();
+                }
+            }
+            TextButton {
+                text: "Minimal";
+                primary: !PreferencesState.browse-artwork && !PreferencesState.compact-artwork && !PreferencesState.full-artwork && !PreferencesState.blurred-background && PreferencesState.full-player-background=="off" && !PreferencesState.dynamic-accent;
+                clicked=>{
+                    PreferencesState.browse-artwork=false;
+                    PreferencesState.compact-artwork=false;
+                    PreferencesState.full-artwork=false;
+                    PreferencesState.blurred-background=false;
+                    PreferencesState.full-player-background="off";
+                    PreferencesState.dynamic-accent=false;
+                    PreferencesState.grid=false;
+                    PreferencesState.save-settings();
+                }
+            }
+        }
+    }
+    if (root.tab==0 || LibraryState.search!="") && PreferencesState.setting-matches("Visuals Browse artwork",LibraryState.search): SettingRow {
+        title: "Browse artwork";
+        description: "Show covers across the library, artists, albums, genres, playlists, and queue";
+        ToggleSwitch {
+            label: "Browse artwork";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.browse-artwork;
+            toggled=>{
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==2 || LibraryState.search!="") && PreferencesState.setting-matches("Visuals Compact player artwork",LibraryState.search): SettingRow {
+        title: "Compact player artwork";
+        description: "Show the cover beside the current track";
+        ToggleSwitch {
+            label: "Compact player artwork";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.compact-artwork;
+            toggled=>{
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==2 || LibraryState.search!="") && PreferencesState.setting-matches("Visuals Full player artwork",LibraryState.search): SettingRow {
+        title: "Full player artwork";
+        description: "Show the cover in the full player";
+        ToggleSwitch {
+            label: "Full player artwork";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.full-artwork;
+            toggled=>{
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==0 || LibraryState.search!="") && PreferencesState.setting-matches("Dynamic cover accent tint active controls current art",LibraryState.search): SettingRow {
+        title: "Dynamic cover accent";
+        description: "Tint active controls from the current cover art";
+        ToggleSwitch {
+            label: "Dynamic cover accent";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.dynamic-accent;
+            toggled => {
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==2 || LibraryState.search!="") && PreferencesState.setting-matches("Visuals Full player Auto-hide controls seekbar icons inactivity",LibraryState.search): SettingRow {
+        title: "Auto-hide player controls";
+        description: "Fade controls after 3 seconds of inactivity in the full player";
+        ToggleSwitch {
+            label: "Auto-hide player controls";
+            x: 178px;
+            y: 12px;
+            checked<=>PreferencesState.auto-hide-player-controls;
+            toggled=>{
+                PlayerState.player-activity();
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==2 || LibraryState.search!="") && PreferencesState.setting-matches("Visuals Full player background blurred artwork soft blur dimmed blur gradient color off",LibraryState.search): SettingRow {
+        title: "Full player background";
+        description: "Choose a blur style, a gradient, a solid color, or no background";
+        ComboBox {
+            enabled: AppState.focus-layer=="browse";
+            private property<[string]> styles: ["dimmed-artwork","soft-artwork","gradient","color","off"];
+            model: ["Dimmed blur","Soft blur","Gradient","Color","Off"];
+            current-index: PreferencesState.full-player-background=="soft-artwork" ? 1 : PreferencesState.full-player-background=="gradient" ? 2 : PreferencesState.full-player-background=="color" ? 3 : PreferencesState.full-player-background=="off" ? 4 : 0;
+            selected(value)=>{
+                PreferencesState.full-player-background=self.styles[self.current-index];
+                PreferencesState.save-settings();
+            }
+        }
+    }
+}

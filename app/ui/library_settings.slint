@@ -1,0 +1,78 @@
+import { ScrollView, CheckBox, ComboBox, Slider, LineEdit } from "std-widgets.slint";
+import { AppState, LibraryState, PlayerState, PreferencesState, DialogState } from "state.slint";
+import { Icons } from "icons.slint";
+import { IconButton, TextButton, ToggleSwitch, AccentSlider, ActionFocus } from "controls.slint";
+import { SettingRow, SectionHeading, ShortcutRow } from "settings_controls.slint";
+export component LibrarySettings inherits VerticalLayout {
+    in property<int> tab;
+    spacing: 16px;
+    alignment: start;
+    if PreferencesState.setting-matches("Music folders additions changes exclusions",LibraryState.search): SettingRow {
+        title: "Music folders";
+        description: "Add music roots and choose which subfolders belong in your library";
+        TextButton {
+            text: "Add folder";
+            clicked => {
+                LibraryState.add-folder();
+            }
+        }
+    }
+    for folder in LibraryState.folders: Rectangle {
+        visible: PreferencesState.setting-matches("Music folders "+folder,LibraryState.search);
+        height: self.visible ? 64px : 0px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: PreferencesState.ink.with-alpha(0.1020);
+        Text {
+            x: 16px;
+            width: parent.width - 290px;
+            text: AppState.display-path(folder);
+            color: PreferencesState.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        TextButton {
+            x: parent.width - 276px;
+            y: 12px;
+            width: 76px;
+            text: "Manage";
+            clicked => {
+                LibraryState.folder-action("manage",folder);
+            }
+        }
+        TextButton {
+            x: parent.width - 192px;
+            y: 12px;
+            width: 84px;
+            text: "Rescan";
+            clicked => {
+                LibraryState.folder-action("rescan",folder);
+            }
+        }
+        TextButton {
+            x: parent.width - 100px;
+            y: 12px;
+            width: 84px;
+            text: "Remove";
+            clicked => {
+                DialogState.folder-remove-path=folder;
+                DialogState.folder-remove-open=true;
+            }
+        }
+    }
+    if PreferencesState.setting-matches("Automatically fetch missing artwork download album covers artist images library alpha experimental",LibraryState.search): SettingRow {
+        title: "Automatically fetch artwork (Alpha)";
+        description: "Find missing covers and artist images for the playing song and visible collections";
+        hint: "Online artwork fetching is experimental. Images may be unavailable or matched incorrectly. You can change or remove covers manually.";
+        ToggleSwitch {
+            label: "Automatically fetch missing artwork";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.auto-artwork;
+            toggled => {
+                PreferencesState.save-settings();
+            }
+        }
+    }
+
+}

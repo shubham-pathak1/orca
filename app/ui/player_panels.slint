@@ -1,0 +1,407 @@
+import { ListView } from "std-widgets.slint";
+import { AppState, LibraryState, PlayerState, LyricsState, PreferencesState, DialogState, LyricRender, Song } from "state.slint";
+import { Icons } from "icons.slint";
+import { TrackTitle, IconButton, TextButton, AmbientBackground, CoverImage, ActionFocus } from "controls.slint";
+import { PlaybackControls, SeekBar, VolumeControl } from "playback_controls.slint";
+export component PlaylistPicker inherits Rectangle {
+    in property<bool> dark: false;
+    private property<color> ink: root.dark ? white : PreferencesState.ink;
+    private property<color> accent: root.dark ? PlayerState.player-accent : PreferencesState.accent;
+    width: 300px;
+    height: min(392px,max(172px,DialogState.playlist-choices.length*44px+108px));
+    background: root.dark ? #171719 : PreferencesState.panel;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.ink.with-alpha(0.1020);
+    Text {
+        x: 16px;
+        y: 12px;
+        width: parent.width - 56px;
+        height: 24px;
+        text: "Add to playlist";
+        color: root.ink;
+        font-size: 15px;
+        font-weight: 700;
+        overflow: elide;
+    }
+    Text {
+        x: 16px;
+        y: 36px;
+        width: parent.width - 32px;
+        height: 18px;
+        text: PlayerState.now.title;
+        color: root.ink.with-alpha(0.65);
+        font-size: 12px;
+        overflow: elide;
+    }
+    IconButton {
+        layer: "menu";
+        label: "Close";
+        dark: root.dark;
+        x: parent.width - 40px;
+        y: 8px;
+        width: 28px;
+        height: 28px;
+        icon-size: 16px;
+        icon: Icons.close;
+        clicked=>{
+            DialogState.playlist-picker-open=false;
+        }
+    }
+    if DialogState.playlist-picker-loading && DialogState.playlist-choices.length==0: Text {
+        x: 16px;
+        y: 60px;
+        width: parent.width - 32px;
+        height: 24px;
+        text: "Loading playlists…";
+        color: root.ink.with-alpha(0.65);
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+    if !DialogState.playlist-picker-loading && DialogState.playlist-choices.length==0: Text {
+        x: 16px;
+        y: 60px;
+        width: parent.width - 32px;
+        height: 24px;
+        text: "No playlists yet";
+        color: root.ink.with-alpha(0.65);
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+    if DialogState.playlist-choices.length>0: ListView {
+        x: 8px;
+        y: 60px;
+        width: parent.width - 16px;
+        height: parent.height - 108px;
+        horizontal-scrollbar-policy: always-off;
+        for playlist in DialogState.playlist-choices: Rectangle {
+            height: 44px;
+            border-radius: 6px;
+            background: pointer.has-hover ? root.ink.with-alpha(0.0706) : transparent;
+            accessible-role: button;
+            accessible-label: (playlist.selected ? "Remove from " : "Add to ")+playlist.title;
+            accessible-action-default=>{
+                DialogState.playlist-action(playlist.selected ? "remove-current" : "add-current",playlist.key);
+            }
+            row-focus:=ActionFocus {
+                layer: "menu";
+                activated=>{
+                    DialogState.playlist-action(playlist.selected ? "remove-current" : "add-current",playlist.key);
+                }
+            }
+            Text {
+                x: 12px;
+                width: parent.width - 50px;
+                height: parent.height;
+                text: playlist.title;
+                color: root.ink;
+                font-size: 13px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                x: parent.width - 28px;
+                y: 13px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: root.ink.with-alpha(0.48);
+                background: playlist.selected ? root.accent : transparent;
+                if playlist.selected: Text {
+                    text: "✓";
+                    color: root.dark ? black : PreferencesState.inverse-ink;
+                    font-size: 12px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            pointer:=TouchArea {
+                clicked=>{
+                    DialogState.playlist-action(playlist.selected ? "remove-current" : "add-current",playlist.key);
+                }
+            }
+        }
+    }
+    TextButton {
+        layer: "menu";
+        dark: root.dark;
+        x: 12px;
+        y: parent.height - 44px;
+        width: parent.width - 24px;
+        height: 32px;
+        text: "New playlist";
+        clicked=>{
+            DialogState.playlist-action("new-dialog","");
+        }
+    }
+}
+
+component QueueItem inherits Rectangle {
+    in property<Song> song;
+    in property<color> ink;
+    border-radius: 10px;
+    HorizontalLayout {
+        padding: 9.6px;
+        spacing: 12px;
+        if PreferencesState.browse-artwork: Rectangle {
+            width: 48px;
+            height: 48px;
+            border-radius: 7.68px;
+            clip: true;
+            CoverImage {
+                width: parent.width;
+                height: parent.height;
+                artwork: root.song.cover;
+                missing: root.song.cover-missing;
+                image-fit: cover;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 1px;
+            alignment: center;
+            Text {
+                text: root.song.title;
+                color: root.ink;
+                font-size: 14px*PreferencesState.scale;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.song.artist;
+                color: root.ink.with-alpha(0.78);
+                font-size: 14px*PreferencesState.scale;
+                font-weight: 500;
+                overflow: elide;
+            }
+        }
+        Text {
+            width: 48px;
+            horizontal-alignment: right;
+            text: root.song.duration;
+            color: root.ink.with-alpha(0.78);
+            font-size: 14px*PreferencesState.scale;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 28px;
+        }
+    }
+}
+
+export component QueuePanel inherits Rectangle {
+    private property<color> ink: PlayerState.full-player && PreferencesState.full-player-dark ? white : PreferencesState.ink;
+    in property <length> available-width: 1280px;
+    in property <length> available-height: 820px;
+    in property<bool> docked: false;
+    in property<bool> overlay: false;
+    in property<length> dock-width: 384px;
+    in property<length> dock-height: 672px;
+    width: root.docked ? root.dock-width : min(384px,root.available-width - 32px);
+    height: root.docked ? root.dock-height : min(672px,root.available-height - 32px,80px+max(1,PlayerState.queue.length)*(PreferencesState.browse-artwork ? 67.2px : 56px));
+    border-radius: root.docked ? 0px : 21.6px;
+    clip: true;
+    background: root.docked ? root.overlay ? PreferencesState.base : transparent : PlayerState.full-player && PreferencesState.full-player-dark ? #000 : PreferencesState.queue-background;
+    border-width: root.docked ? 0px : 1px;
+    border-color: root.ink.with-alpha(0.1020);
+    if root.docked: Rectangle {
+        x: 0px;
+        width: 1px;
+        height: parent.height;
+        background: root.ink.with-alpha(0.12);
+    }
+    private property<string> dragged-path;
+    private property<float> drag-origin;
+    private property<float> drag-pointer-y;
+    private property<float> drag-grab-offset;
+    private property<int> drag-index: -1;
+    private property<Song> dragged-song;
+    private property<bool> drag-moved;
+    private property<float> row-height: PreferencesState.browse-artwork ? 67.2 : 56;
+    private property<bool> has-now-playing: PlayerState.queue.length>0 && PlayerState.now.path!="" && PlayerState.queue[0].path==PlayerState.now.path;
+    private property<int> drag-target: clamp(floor((root.drag-pointer-y - 80 - queue-list.content-y/1px)/root.row-height),PlayerState.queue.length>1 && root.has-now-playing ? 1 : 0,max(0,PlayerState.queue.length - 1));
+    function cancel-drag() {
+        root.dragged-path="";
+        root.drag-index=-1;
+        root.drag-moved=false;
+    }
+    Timer {
+        interval: 16ms;
+        running: root.drag-moved && (root.drag-pointer-y<112 || root.drag-pointer-y>root.height/1px - 44);
+        triggered=>{
+            queue-list.content-y=clamp(queue-list.content-y+(root.drag-pointer-y<112 ? 8px : -8px),-max(0px,queue-list.content-height - queue-list.height),0px);
+        }
+    }
+    TouchArea {
+    }
+    Text {
+        x: 20px;
+        y: 18px;
+        text: "Queue";
+        color: root.ink;
+        font-size: 20px*PreferencesState.scale;
+        font-weight: 700;
+    }
+    Text {
+        x: 20px;
+        y: 44px;
+        text: PlayerState.shuffle ? "Shuffle is on" : max(0,PlayerState.queue.length - (root.has-now-playing ? 1 : 0))+" up next";
+        color: root.ink.with-alpha(0.78);
+        font-size: 14px*PreferencesState.scale;
+        font-weight: 600;
+    }
+    TextButton {
+        layer: root.docked && !PlayerState.full-player ? "browse" : "queue";
+        dark: PlayerState.full-player && PreferencesState.full-player-dark;
+        x: parent.width - 128px;
+        y: 20px;
+        width: 64px;
+        height: 36px;
+        text: "Clear";
+        clicked => {
+            PlayerState.queue-action("clear","","");
+        }
+    }
+    IconButton {
+        layer: root.docked && !PlayerState.full-player ? "browse" : "queue";
+        label: "Close";
+        dark: PlayerState.full-player && PreferencesState.full-player-dark;
+        x: parent.width - 56px;
+        y: 20px;
+        width: 36px;
+        height: 36px;
+        icon: Icons.close;
+        round: true;
+        outlined: !root.docked;
+        clicked => {
+            PlayerState.queue-open=false;
+        }
+    }
+    queue-list:=ListView {
+        x: 12.8px;
+        y: 80px;
+        width: parent.width - 25.6px;
+        height: parent.height - 92.8px;
+        horizontal-scrollbar-policy: always-off;
+        for song[index] in PlayerState.queue: Rectangle {
+            accessible-role: button;
+            accessible-label: song.title+", "+song.artist;
+            row-focus:=ActionFocus {
+                layer: root.docked && !PlayerState.full-player ? "browse" : "queue";
+                activated=>{
+                    PlayerState.queue-action("play",song.path,"");
+                }
+                key-pressed(event)=>{
+                    if event.text==Key.Delete {
+                        PlayerState.queue-action("remove",song.path,"");
+                        return accept;
+                    }
+                    if event.modifiers.alt && event.text==Key.UpArrow && index>0 {
+                        PlayerState.queue-action("move",song.path,PlayerState.queue[index - 1].path);
+                        return accept;
+                    }
+                    if event.modifiers.alt && event.text==Key.DownArrow && index+1<PlayerState.queue.length {
+                        PlayerState.queue-action("move",song.path,PlayerState.queue[index+1].path);
+                        return accept;
+                    }
+                    if event.text=="\n" || event.text==" " {
+                        if !event.repeat {
+                            PlayerState.queue-action("play",song.path,"");
+                        }
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+            border-width: AppState.keyboard-navigation && row-focus.has-focus ? 2px : 0px;
+            border-color: root.ink;
+            height: root.row-height*1px;
+            QueueItem {
+                song: song;
+                ink: root.ink;
+                width: parent.width;
+                height: parent.height;
+                y: root.drag-moved && song.path!=root.dragged-path ? (index>root.drag-index && index<=root.drag-target ? -root.row-height : index<root.drag-index && index>=root.drag-target ? root.row-height : 0)*1px : 0px;
+                animate y {
+                    duration: 80ms;
+                    easing: ease-out;
+                }
+                opacity: root.drag-moved && song.path==root.dragged-path ? 0 : 1;
+                background: song.path==PlayerState.now.path || pointer.has-hover ? root.ink.with-alpha(0.0549) : transparent;
+            }
+            pointer := TouchArea {
+                moved=> {
+                    if self.pressed && root.dragged-path==song.path && song.path!=PlayerState.now.path {
+                        root.drag-pointer-y=(self.absolute-position.y+self.mouse-y - root.absolute-position.y)/1px;
+                        if abs(root.drag-pointer-y - root.drag-origin)>5 {
+                            root.drag-moved=true;
+                        }
+                    }
+                }
+                pointer-event(event) => {
+                    if event.button==PointerEventButton.right && event.kind==PointerEventKind.down {
+                        PlayerState.queue-action("remove",song.path,"");
+                    }
+                    if event.button==PointerEventButton.left && event.kind==PointerEventKind.down {
+                        root.dragged-path=song.path;
+                        root.dragged-song=song;
+                        root.drag-index=index;
+                        root.drag-pointer-y=(self.absolute-position.y+self.mouse-y - root.absolute-position.y)/1px;
+                        root.drag-origin=root.drag-pointer-y;
+                        root.drag-grab-offset=self.mouse-y/1px;
+                        root.drag-moved=false;
+                    }
+                    if event.button==PointerEventButton.left && event.kind==PointerEventKind.up && root.dragged-path==song.path {
+                        if root.drag-moved {
+                            if root.drag-target!=root.drag-index {
+                                PlayerState.queue-action("move",root.dragged-path,PlayerState.queue[root.drag-target].path);
+                            }
+                        } else {
+                            PlayerState.queue-action("play",song.path,"");
+                        }
+                        root.cancel-drag();
+                    }
+                    if event.kind==PointerEventKind.cancel {
+                        root.cancel-drag();
+                    }
+                }
+            }
+            IconButton {
+                layer: root.docked && !PlayerState.full-player ? "browse" : "queue";
+                visible: !root.drag-moved;
+                label: "Remove from queue";
+                icon: Icons.close;
+                icon-size: 16px;
+                dark: PlayerState.full-player && PreferencesState.full-player-dark;
+                width: 28px;
+                height: 28px;
+                x: parent.width - 38px;
+                y: (parent.height - self.height)/2;
+                opacity: pointer.has-hover || self.has-hover || (AppState.keyboard-navigation && (self.has-focus || row-focus.has-focus)) ? 1 : 0;
+                clicked=>{
+                    PlayerState.queue-action("remove",song.path,"");
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: queue-list.x;
+        y: queue-list.y;
+        width: queue-list.width;
+        height: queue-list.height;
+        clip: true;
+        if root.drag-moved: QueueItem {
+            song: root.dragged-song;
+            ink: root.ink;
+            width: parent.width;
+            height: root.row-height*1px;
+            y: (root.drag-pointer-y - root.drag-grab-offset - 80)*1px;
+            background: PlayerState.full-player && PreferencesState.full-player-dark ? #202124 : PreferencesState.raised-panel;
+            border-width: 1px;
+            border-color: root.ink.with-alpha(0.18);
+        }
+    }
+}

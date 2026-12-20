@@ -1,0 +1,387 @@
+import { ScrollView, CheckBox, ComboBox, Slider, LineEdit } from "std-widgets.slint";
+import { AppState, LibraryState, PlayerState, PreferencesState, DialogState } from "state.slint";
+import { Icons } from "icons.slint";
+import { IconButton, TextButton, ToggleSwitch, AccentSlider, ActionFocus } from "controls.slint";
+import { SettingRow, SectionHeading, ShortcutRow } from "settings_controls.slint";
+export component InterfaceSettings inherits VerticalLayout {
+    in property<int> tab;
+    in-out property<string> romanization-search;
+    spacing: 16px;
+    alignment: start;
+    if (root.tab==2 || LibraryState.search!="") && PreferencesState.setting-matches("Song quality info format sample rate bitrate rows players",LibraryState.search): SettingRow {
+        title: "Song quality info";
+        description: "Show format, sample rate, and bit depth or bitrate in lists and players";
+        ToggleSwitch {
+            label: "Song quality info";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.quality-info;
+            toggled => {
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==1 || LibraryState.search!="") && PreferencesState.setting-matches("Show tooltips hover hints controls",LibraryState.search): SettingRow {
+        title: "Show tooltips";
+        description: "Show hover hints for controls and track details";
+        ToggleSwitch {
+            label: "Show tooltips";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.show-tooltips;
+            toggled=>{
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==3 || LibraryState.search!="") && PreferencesState.setting-matches("Romanize lyrics Latin pronunciation languages Japanese romaji Google",LibraryState.search): SettingRow {
+        title: "Romanize lyrics";
+        description: "Show Latin pronunciation below original lyrics where available. Sends lyric text to Google; successful results are cached for offline use.";
+        ComboBox {
+            enabled: AppState.focus-layer=="browse";
+            model: ["Off","All supported","Selected languages"];
+            current-index: PreferencesState.romanization-mode;
+            selected(value)=>{
+                PreferencesState.romanization-mode=self.current-index;
+                root.romanization-search="";
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==3 || LibraryState.search!="") && PreferencesState.romanization-mode==2 && PreferencesState.setting-matches("Romanize lyrics Latin pronunciation languages Japanese romaji Google",LibraryState.search): Rectangle {
+        height: language-list.y+language-list.height+12px;
+        picker-title:=Text {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: self.preferred-height;
+            text: "Languages ("+PreferencesState.romanization-selected-count+" selected)";
+            color: PreferencesState.ink;
+            font-size: 14px*PreferencesState.scale;
+            font-weight: 600;
+        }
+        picker-description:=Text {
+            x: 0px;
+            y: picker-title.height+4px;
+            width: parent.width;
+            height: self.preferred-height;
+            text: "Choose one or more source languages. Google detects the language when fetching; pronunciation availability varies.";
+            color: PreferencesState.secondary-ink;
+            font-size: 13px*PreferencesState.scale;
+            wrap: word-wrap;
+        }
+        language-search:=LineEdit {
+            changed has-focus=>{
+                AppState.text-input-focused=self.has-focus;
+            }
+            x: 0px;
+            y: picker-description.y+picker-description.height+8px;
+            width: parent.width;
+            height: 40px;
+            enabled: AppState.focus-layer=="browse";
+            placeholder-text: "Search languages";
+            text<=>root.romanization-search;
+        }
+        language-list:=ScrollView {
+            x: 0px;
+            y: language-search.y+language-search.height+10px;
+            width: parent.width;
+            height: 192px;
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                spacing: 0px;
+                alignment: start;
+                for language in PreferencesState.romanization-languages: Rectangle {
+                    private property<bool> matches: PreferencesState.setting-matches(language.name+" "+language.code,root.romanization-search);
+                    height: self.matches ? 32px*PreferencesState.scale : 0px;
+                    visible: self.matches;
+                    CheckBox {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text: language.name;
+                        checked: language.selected;
+                        enabled: AppState.focus-layer=="browse";
+                        toggled=>{
+                            PreferencesState.romanization-language(language.code,self.checked);
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: PreferencesState.ink.with-alpha(0.1020);
+        }
+    }
+    if (root.tab==3 || LibraryState.search!="") && PreferencesState.setting-matches("Lyrics alignment left center synced word timed",LibraryState.search): SettingRow {
+        title: "Lyrics alignment";
+        description: "Align lyrics in the side panel and full player";
+        ComboBox {
+            enabled: AppState.focus-layer=="browse";
+            model: ["Center","Left"];
+            current-index: PreferencesState.lyrics-left-aligned ? 1 : 0;
+            selected(value) => {
+                PreferencesState.lyrics-left-aligned=self.current-index==1;
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==3 || LibraryState.search!="") && PreferencesState.setting-matches("Lyrics word highlight sharp soft sweep karaoke",LibraryState.search): SettingRow {
+        title: "Word highlight";
+        description: "Choose how the highlight moves across word-timed lyrics";
+        ComboBox {
+            enabled: AppState.focus-layer=="browse";
+            model: ["Sharp sweep","Soft sweep"];
+            current-index: PreferencesState.soft-lyric-sweep ? 1 : 0;
+            selected(value) => {
+                PreferencesState.soft-lyric-sweep=self.current-index==1;
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==3 || LibraryState.search!="") && PreferencesState.setting-matches("Blur unfocused lyrics strength intensity amount",LibraryState.search): SettingRow {
+        title: "Blur unfocused lyrics";
+        description: "Soften inactive lines while keeping the current line and its pronunciation sharp";
+        ToggleSwitch {
+            label: "Blur unfocused lyrics";
+            x: 178px;
+            y: 12px;
+            checked<=>PreferencesState.blur-unfocused-lyrics;
+            toggled=>{
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==3 || LibraryState.search!="") && PreferencesState.blur-unfocused-lyrics && PreferencesState.setting-matches("Blur unfocused lyrics strength intensity amount",LibraryState.search): SettingRow {
+        title: "Lyrics blur strength";
+        description: "Adjust how softly inactive lines appear";
+        HorizontalLayout {
+            spacing: 10px;
+            AccentSlider {
+                label: "Lyrics blur strength";
+                minimum: 0;
+                maximum: 100;
+                value: PreferencesState.lyrics-blur-strength;
+                changed(value)=>{
+                    PreferencesState.lyrics-blur-strength=round(value);
+                    PreferencesState.save-settings();
+                }
+            }
+            Text {
+                width: 42px;
+                text: round(PreferencesState.lyrics-blur-strength)+"%";
+                color: PreferencesState.ink;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if (root.tab==1 || LibraryState.search!="") && PreferencesState.setting-matches("Sidebar mode text labels icons",LibraryState.search): SettingRow {
+        title: "Sidebar mode";
+        description: "Choose whether the sidebar should show text labels or just icons";
+        ComboBox {
+            enabled: AppState.focus-layer=="browse";
+            model: ["Icon-only","Labels"];
+            current-index: PreferencesState.icon-sidebar ? 0 : 1;
+            selected(value) => {
+                PreferencesState.icon-sidebar=self.current-index==0;
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==2 || LibraryState.search!="") && PreferencesState.setting-matches("Seekbar style classic slider decoded waveform",LibraryState.search): SettingRow {
+        title: "Seekbar style";
+        description: "Choose between the classic slider and a decoded waveform";
+        ComboBox {
+            enabled: AppState.focus-layer=="browse";
+            model: ["Waveform","Classic"];
+            current-index: PreferencesState.seek-style=="waveform" ? 0 : 1;
+            selected(value) => {
+                PreferencesState.seek-style=self.current-index==0 ? "waveform" : "classic";
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==2 || LibraryState.search!="") && PreferencesState.setting-matches("Liked Songs favorites heart controls",LibraryState.search): SettingRow {
+        title: "Liked Songs";
+        description: "Show Liked Songs in Playlists and the Like action in player controls. Your saved likes stay when hidden.";
+        ToggleSwitch {
+            label: "Liked Songs";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.show-liked-songs;
+            toggled => {
+                PreferencesState.save-settings();
+                LibraryState.browse();
+            }
+        }
+    }
+    if (root.tab==1 || LibraryState.search!="") && PreferencesState.setting-matches("Keyboard shortcuts",LibraryState.search): SectionHeading {
+        text: "Keyboard shortcuts";
+        text-size: 14px;
+        space-after: 0px;
+    }
+    if (root.tab==1 || LibraryState.search!="") && PreferencesState.setting-matches("Keyboard shortcuts",LibraryState.search): Rectangle {
+        height: 672px;
+        border-width: 1px;
+        border-color: PreferencesState.ink.with-alpha(0.1020);
+        border-radius: 6px;
+        VerticalLayout {
+            spacing: 0px;
+            alignment: start;
+            ShortcutRow {
+                title: "Play or pause";
+                keys: ["Space"];
+            }
+            ShortcutRow {
+                title: "Next song";
+                keys: ["Alt","N"];
+            }
+            ShortcutRow {
+                title: "Previous song";
+                keys: ["Alt","P"];
+            }
+            ShortcutRow {
+                title: "Toggle shuffle";
+                keys: ["Alt","S"];
+            }
+            ShortcutRow {
+                title: "Cycle repeat mode";
+                keys: ["Alt","R"];
+            }
+            ShortcutRow {
+                title: "Like or unlike current song";
+                keys: ["Alt","L"];
+            }
+            ShortcutRow {
+                title: "Toggle mute";
+                keys: ["M"];
+            }
+            ShortcutRow {
+                title: "Show or hide lyrics";
+                keys: ["L"];
+            }
+            ShortcutRow {
+                title: "Open or close full player";
+                keys: ["F"];
+            }
+            ShortcutRow {
+                title: "Focus or leave search";
+                keys: ["Ctrl","K"];
+            }
+            ShortcutRow {
+                title: "Open settings";
+                keys: ["Ctrl",","];
+            }
+            ShortcutRow {
+                title: "Reset interface scale";
+                keys: ["Ctrl","0"];
+            }
+            ShortcutRow {
+                title: "Show or hide queue";
+                keys: ["Q"];
+            }
+            ShortcutRow {
+                title: "Toggle full screen";
+                keys: ["F11"];
+            }
+            ShortcutRow {
+                title: "Close full player";
+                keys: ["Escape"];
+            }
+            ShortcutRow {
+                title: "Toggle Phantom mode";
+                keys: ["Ctrl","Shift","B"];
+            }
+        }
+    }
+    if (root.tab==1 || LibraryState.search!="") && PreferencesState.setting-matches("Navigation sidebar library artists albums genres playlists folders composers years",LibraryState.search): VerticalLayout {
+        spacing: 8px;
+        SectionHeading {
+            text: "Navigation";
+            space-after: 0px;
+        }
+        Text {
+            text: "Show in sidebar";
+            color: PreferencesState.ink.with-alpha(0.7);
+            font-size: 13px*PreferencesState.scale;
+        }
+        GridLayout {
+            spacing: 8px;
+            Row {
+                CheckBox {
+                    text: "Library";
+                    enabled: AppState.focus-layer=="browse";
+                    checked<=>PreferencesState.sidebar-songs;
+                    toggled=>{
+                        PreferencesState.save-settings();
+                    }
+                }
+                CheckBox {
+                    text: "Artists";
+                    enabled: AppState.focus-layer=="browse";
+                    checked<=>PreferencesState.sidebar-artists;
+                    toggled=>{
+                        PreferencesState.save-settings();
+                    }
+                }
+            }
+            Row {
+                CheckBox {
+                    text: "Albums";
+                    enabled: AppState.focus-layer=="browse";
+                    checked<=>PreferencesState.sidebar-albums;
+                    toggled=>{
+                        PreferencesState.save-settings();
+                    }
+                }
+                CheckBox {
+                    text: "Genres";
+                    enabled: AppState.focus-layer=="browse";
+                    checked<=>PreferencesState.sidebar-genres;
+                    toggled=>{
+                        PreferencesState.save-settings();
+                    }
+                }
+            }
+            Row {
+                CheckBox {
+                    text: "Playlists";
+                    enabled: AppState.focus-layer=="browse";
+                    checked<=>PreferencesState.sidebar-playlists;
+                    toggled=>{
+                        PreferencesState.save-settings();
+                    }
+                }
+                CheckBox {
+                    text: "Folders";
+                    enabled: AppState.focus-layer=="browse";
+                    checked<=>PreferencesState.sidebar-folders;
+                    toggled=>{
+                        PreferencesState.save-settings();
+                    }
+                }
+            }
+            Row {
+                CheckBox {
+                    text: "Composers";
+                    enabled: AppState.focus-layer=="browse";
+                    checked<=>PreferencesState.sidebar-composers;
+                    toggled=>{
+                        PreferencesState.save-settings();
+                    }
+                }
+                CheckBox {
+                    text: "Years";
+                    enabled: AppState.focus-layer=="browse";
+                    checked<=>PreferencesState.sidebar-years;
+                    toggled=>{
+                        PreferencesState.save-settings();
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,135 @@
+import { ScrollView, CheckBox, ComboBox, Slider, LineEdit } from "std-widgets.slint";
+import { AppState, LibraryState, PlayerState, PreferencesState, DialogState } from "state.slint";
+import { Icons } from "icons.slint";
+import { IconButton, TextButton, ToggleSwitch, AccentSlider, ActionFocus } from "controls.slint";
+import { SettingRow, SectionHeading, ShortcutRow } from "settings_controls.slint";
+export component AudioSettings inherits VerticalLayout {
+    in property<int> tab;
+    spacing: 16px;
+    alignment: start;
+    if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("Output device WASAPI shared exclusive unprocessed audio path",LibraryState.search): Text {
+        text: "Output";
+        color: PreferencesState.ink;
+        font-size: 18px*PreferencesState.scale;
+        font-weight: 600;
+    }
+    if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("Output device speakers headphones system default refresh",LibraryState.search): SettingRow {
+        title: "Output device";
+        description: AppState.windows-audio ? "Follow the Windows default or choose a specific playback device" : "Uses your system default output in this Linux test build";
+        ComboBox {
+            width: 220px;
+            enabled: AppState.focus-layer=="browse";
+            model: PlayerState.output-names;
+            current-index: PlayerState.output-device-index;
+            selected(value)=>{
+                PlayerState.select-output(self.current-index);
+            }
+        }
+    }
+    if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("Output mode WASAPI shared exclusive unprocessed bit perfect raw",LibraryState.search): SettingRow {
+        title: "Output mode";
+        description: !AppState.windows-audio ? "System output (Linux testing)" : PlayerState.output-unprocessed ? "Lossless PCM without app processing" : PlayerState.output-exclusive ? "Reserves the device and follows supported track rates" : "Recommended for everyday playback";
+        hint: !AppState.windows-audio ? "Linux testing currently uses the default audio output. Exclusive and unprocessed modes are Windows-only." : PlayerState.output-unprocessed ? "Experimental exclusive output bypasses app volume, ReplayGain and EQ. If Unprocessed output cannot play a track, Orca tries Shared for that track." : PlayerState.output-exclusive ? "Experimental exclusive output. The device stays reserved while paused. Unsupported rates are resampled; app volume and ReplayGain still apply." : "Windows mixes Orca with other apps using the device format. App volume and ReplayGain remain available.";
+        ComboBox {
+            enabled: AppState.focus-layer=="browse" && AppState.windows-audio;
+            model: AppState.windows-audio ? ["Shared","Exclusive","Unprocessed"] : ["System output"];
+            current-index: !AppState.windows-audio ? 0 : PlayerState.output-unprocessed ? 2 : PlayerState.output-exclusive ? 1 : 0;
+            selected(value)=>{
+                PlayerState.output-exclusive=self.current-index!=0;
+                PlayerState.output-unprocessed=self.current-index==2;
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==5 || LibraryState.search!="") && AppState.windows-audio && PlayerState.output-unprocessed: Text {
+        text: "Volume is fixed at 100%; use your device's volume control. Requires integer WAV, AIFF or FLAC and a supported device format.";
+        color: PreferencesState.secondary-ink;
+        font-size: 12px*PreferencesState.scale;
+        wrap: word-wrap;
+    }
+    if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("Output device status active format sample rate error refresh audio path source processing",LibraryState.search): VerticalLayout {
+        spacing: 10px;
+        alignment: start;
+        Text {
+            text: PlayerState.output-open ? PlayerState.output-device-name : PlayerState.output-mode-label;
+            color: PreferencesState.ink;
+            font-size: 14px*PreferencesState.scale;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "Requested: "+PlayerState.output-requested-mode-label+(PlayerState.output-open ? "\nOpened: "+PlayerState.output-mode-label+" | "+PlayerState.output-format-label : "");
+            color: PreferencesState.secondary-ink;
+            font-size: 12px*PreferencesState.scale;
+            wrap: word-wrap;
+        }
+        if PlayerState.output-error!="": Text {
+            text: PlayerState.output-error;
+            color: PreferencesState.ink;
+            font-size: 12px*PreferencesState.scale;
+            wrap: word-wrap;
+        }
+        if PlayerState.output-open && PlayerState.output-notice!="" && PlayerState.output-notice!="Use your device's volume control.": Text {
+            text: PlayerState.output-notice;
+            color: PreferencesState.secondary-ink;
+            font-size: 12px*PreferencesState.scale;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            TextButton {
+                icon: Icons.info;
+                text: "Audio path";
+                clicked=>{
+                    DialogState.audio-info-open=true;
+                }
+            }
+            TextButton {
+                icon: Icons.refresh;
+                text: "Refresh devices";
+                clicked=>{
+                    PlayerState.refresh-outputs();
+                }
+            }
+            if PlayerState.output-error!="": TextButton {
+                text: "Retry output";
+                clicked=>{
+                    PlayerState.retry-output();
+                }
+            }
+        }
+    }
+    if (root.tab==2 || LibraryState.search!="") && PreferencesState.setting-matches("Playback gapless preload",LibraryState.search): SectionHeading {
+        text: "Playback";
+    }
+    if (root.tab==2 || LibraryState.search!="") && PreferencesState.setting-matches("Gapless playback preload next track smoother transitions",LibraryState.search): SettingRow {
+        title: "Gapless playback";
+        description: "Preload the next track near the end for smoother transitions";
+        ToggleSwitch {
+            label: "Gapless playback";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.gapless;
+            toggled => {
+                PreferencesState.save-settings();
+            }
+        }
+    }
+    if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("Sound processing ReplayGain normalize loudness",LibraryState.search): SectionHeading {
+        text: "Sound processing";
+    }
+    if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("ReplayGain normalize playback track loudness",LibraryState.search): SettingRow {
+        title: "ReplayGain";
+        description: "Balance track loudness using ReplayGain tags; tracks without tags play unchanged";
+        ToggleSwitch {
+            label: "ReplayGain";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.replaygain;
+            toggled => {
+                PreferencesState.save-settings();
+            }
+        }
+    }
+}

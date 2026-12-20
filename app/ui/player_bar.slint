@@ -1,0 +1,436 @@
+import { ListView } from "std-widgets.slint";
+import { AppState, LibraryState, PlayerState, LyricsState, PreferencesState, DialogState, LyricRender, Song } from "state.slint";
+import { Icons } from "icons.slint";
+import { TrackTitle, IconButton, TextButton, AmbientBackground, CoverImage, ActionFocus } from "controls.slint";
+import { PlaybackControls, SeekBar, VolumeControl } from "playback_controls.slint";
+export component PlayerDragArea inherits TouchArea {
+    callback tapped;
+    callback activity;
+    changed has-hover=>{
+        if self.has-hover {
+            root.activity();
+        }
+    }
+    changed mouse-x=>{
+        if self.has-hover {
+            root.activity();
+        }
+    }
+    changed mouse-y=>{
+        if self.has-hover {
+            root.activity();
+        }
+    }
+    private property<float> start-x;
+    private property<float> start-y;
+    private property<bool> dragging;
+    pointer-event(event) => {
+        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+            root.activity();
+            self.start-x = self.mouse-x / 1px;
+            self.start-y = self.mouse-y / 1px;
+            self.dragging = true;
+        }
+        if event.button == PointerEventButton.right && event.kind == PointerEventKind.down && PlayerState.now.path != "" {
+            AppState.keyboard-navigation = false;
+            DialogState.menu(PlayerState.now.path, (self.absolute-position.x + self.mouse-x) / 1px, (self.absolute-position.y + self.mouse-y) / 1px);
+        }
+        if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && self.dragging {
+            self.dragging = false;
+            if !PlayerState.player-drag((self.mouse-x / 1px) - self.start-x, (self.mouse-y / 1px) - self.start-y) {
+                PlayerState.player-swipe-offset = 0;
+            }
+        }
+    }
+    moved => {
+        root.activity();
+        if self.dragging && self.pressed {
+            let dx = (self.mouse-x / 1px) - self.start-x;
+            let dy = (self.mouse-y / 1px) - self.start-y;
+            if abs(dx) > abs(dy) * 1.3 {
+                PlayerState.player-swipe-offset = clamp(dx, -56, 56);
+            }
+        }
+    }
+    clicked => {
+        if abs((self.mouse-x / 1px) - self.start-x) < 8 && abs((self.mouse-y / 1px) - self.start-y) < 8 {
+            root.tapped();
+        }
+    }
+    scroll-event(event) => {
+        root.activity();
+        PlayerState.player-swipe(event.delta-x / 1px, event.delta-y / 1px);
+        return accept;
+    }
+}
+
+export component PlayerBar inherits Rectangle {
+    background: transparent;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        height: 1px;
+        background: PreferencesState.ink.with-alpha(0.1020);
+    }
+    if root.width>=860px: HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 16px;
+        Rectangle {
+            width: 280px;
+            HorizontalLayout {
+                y: (parent.height - self.height)/2;
+                height: 52px*PreferencesState.scale;
+                spacing: 12px;
+                if PreferencesState.compact-artwork: Rectangle {
+                    width: parent.height;
+                    height: parent.height;
+                    border-radius: 2px;
+                    clip: true;
+                    CoverImage {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        artwork: PlayerState.now.cover;
+                        missing: PlayerState.now.cover-missing;
+                        image-fit: cover;
+                    }
+                    TouchArea {
+                        clicked => {
+                            PlayerState.full-player=true;
+                        }
+                        scroll-event(event)=>{
+                            if PlayerState.player-swipe(event.delta-x/1px,event.delta-y/1px) {
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    TrackTitle {
+                        x: 0px;
+                        y: (PreferencesState.quality-info ? 0px : 6.5px)*PreferencesState.scale;
+                        width: parent.width;
+                        height: 21px*PreferencesState.scale;
+                        text: PlayerState.now.title=="" ? "No track playing" : PlayerState.now.title;
+                        explicit: PlayerState.now.explicit;
+                        interactive: true;
+                        activated=>{
+                            AppState.unfocus();
+                            PlayerState.full-player=true;
+                        }
+                    }
+                    HorizontalLayout {
+                        x: 0px;
+                        y: (PreferencesState.quality-info ? 21px : 27.5px)*PreferencesState.scale;
+                        height: 18px*PreferencesState.scale;
+                        width: parent.width;
+                        spacing: 4px;
+                        alignment: start;
+                        artist-label:=Text {
+                            width: min(self.preferred-width,parent.width*0.55);
+                            height: parent.height;
+                            text: PlayerState.now.artist;
+                            color: PreferencesState.secondary-ink;
+                            font-size: 12px*PreferencesState.scale;
+                            overflow: elide;
+                            vertical-alignment: center;
+                            bar-artist-hover:=TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked=>{
+                                    AppState.unfocus();
+                                    let artist=LibraryState.primary-artist(PlayerState.now.artist,PlayerState.now.title);
+                                    LibraryState.open-group-on-page("artists",artist,"",artist);
+                                }
+                            }
+                            Rectangle {
+                                x: 0px;
+                                y: (parent.height + parent.font-metrics.ascent + parent.font-metrics.descent)/2 + 1px;
+                                height: 1px;
+                                width: parent.width;
+                                visible: bar-artist-hover.has-hover;
+                                background: PreferencesState.ink;
+                            }
+                        }
+                        if PlayerState.now.album!="": Text {
+                            text: "-";
+                            color: PreferencesState.secondary-ink;
+                            font-size: 12px*PreferencesState.scale;
+                            vertical-alignment: center;
+                        }
+                        if PlayerState.now.album!="": Text {
+                            width: min(self.preferred-width,max(0px,parent.width - artist-label.width - 16px));
+                            height: parent.height;
+                            text: PlayerState.now.album;
+                            color: PreferencesState.secondary-ink;
+                            font-size: 12px*PreferencesState.scale;
+                            overflow: elide;
+                            vertical-alignment: center;
+                            bar-album-hover:=TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked=>{
+                                    AppState.unfocus();
+                                    LibraryState.open-group-on-page("albums",PlayerState.now.album,PlayerState.now.album-artist,PlayerState.now.album);
+                                }
+                            }
+                            Rectangle {
+                                x: 0px;
+                                y: (parent.height + parent.font-metrics.ascent + parent.font-metrics.descent)/2 + 1px;
+                                height: 1px;
+                                width: parent.width;
+                                visible: bar-album-hover.has-hover;
+                                background: PreferencesState.ink;
+                            }
+                        }
+                    }
+                    if PreferencesState.quality-info: Text {
+                        x: 0px;
+                        y: 39px*PreferencesState.scale;
+                        width: parent.width;
+                        height: 13px*PreferencesState.scale;
+                        text: PlayerState.display-quality;
+                        color: PreferencesState.secondary-ink;
+                        font-size: 11px*PreferencesState.scale;
+                        font-weight: 600;
+                        overflow: elide;
+                        TouchArea {
+                            enabled: PlayerState.now.path!="";
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked=>{
+                                DialogState.audio-info-open=true;
+                            }
+                        }
+                        if PreferencesState.show-tooltips && !DialogState.audio-info-open && PlayerState.now.path!="": Tooltip {
+                            text: @markdown("\{PlayerState.audio-tooltip}");
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            SeekBar {
+                x: (parent.width - self.width)/2;
+                y: (parent.height - 76px)/2;
+                width: min(840px,parent.width);
+                height: 28px;
+            }
+            PlaybackControls {
+                x: (parent.width - self.width)/2;
+                y: (parent.height - 76px)/2+32px;
+                width: 252px;
+                height: 44px;
+            }
+        }
+        Rectangle {
+            width: 216px;
+            HorizontalLayout {
+                y: (parent.height - 40px)/2;
+                height: 40px;
+                spacing: 6px;
+                alignment: end;
+                if PreferencesState.show-liked-songs: IconButton {
+                    label: PlayerState.liked ? "Unlike song" : "Like song";
+                    icon: PlayerState.liked ? Icons.heartFilled : Icons.heart;
+                    enabled: PlayerState.now.id>0;
+                    active: PlayerState.liked;
+                    filled-active: true;
+                    clicked=>{
+                        PlayerState.toggle-like();
+                    }
+                }
+                IconButton {
+                    label: "Add to playlist";
+                    icon: Icons.playlistAdd;
+                    filled-active: true;
+                    enabled: PlayerState.now.id>0;
+                    active: DialogState.playlist-picker-open;
+                    clicked => {
+                        if DialogState.playlist-picker-open {
+                            DialogState.playlist-picker-open=false;
+                        } else {
+                            DialogState.playlist-picker-x=self.absolute-position.x/1px;
+                            DialogState.playlist-picker-y=self.absolute-position.y/1px;
+                            DialogState.playlist-action("open-current","");
+                            PlayerState.queue-open=false;
+                        }
+                    }
+                }
+                IconButton {
+                    label: "Lyrics";
+                    icon: Icons.lyrics;
+                    filled-active: true;
+                    enabled: PlayerState.now.path!="";
+                    active: LyricsState.lyrics-open;
+                    clicked => {
+                        LyricsState.lyrics-open=!LyricsState.lyrics-open;
+                        PlayerState.queue-open=false;
+                        DialogState.playlist-picker-open=false;
+                    }
+                }
+                IconButton {
+                    label: "Queue";
+                    icon: Icons.queue;
+                    filled-active: true;
+                    active: PlayerState.queue-open;
+                    clicked => {
+                        PlayerState.queue-open=!PlayerState.queue-open;
+                        if PlayerState.queue-open {
+                            DialogState.playlist-picker-open=false;
+                            PlayerState.command("queue-preview",0);
+                        }
+                    }
+                }
+                VolumeControl {
+                    y: 4px;
+                }
+            }
+        }
+    }
+    if root.width<860px: VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        HorizontalLayout {
+            height: 40px;
+            spacing: 10px;
+            if PreferencesState.compact-artwork: Rectangle {
+                width: parent.height;
+                height: parent.height;
+                border-radius: 3px;
+                clip: true;
+                CoverImage {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    artwork: PlayerState.now.cover;
+                    missing: PlayerState.now.cover-missing;
+                    image-fit: cover;
+                }
+                TouchArea {
+                    clicked=>{
+                        PlayerState.full-player=true;
+                    }
+                    scroll-event(event)=>{
+                        if PlayerState.player-swipe(event.delta-x/1px,event.delta-y/1px) {
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 2px;
+                alignment: center;
+                TrackTitle {
+                    text: PlayerState.now.title=="" ? "No track playing" : PlayerState.now.title;
+                    explicit: PlayerState.now.explicit;
+                    interactive: true;
+                    activated=>{
+                        AppState.unfocus();
+                        PlayerState.full-player=true;
+                    }
+                }
+                if PreferencesState.quality-info: Text {
+                    text: PlayerState.display-quality;
+                    color: PreferencesState.secondary-ink;
+                    font-size: 11px*PreferencesState.scale;
+                    font-weight: 600;
+                    overflow: elide;
+                    TouchArea {
+                        enabled: PlayerState.now.path!="";
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked=>{
+                            DialogState.audio-info-open=true;
+                        }
+                    }
+                    if PreferencesState.show-tooltips && !DialogState.audio-info-open && PlayerState.now.path!="": Tooltip {
+                        text: @markdown("\{PlayerState.audio-tooltip}");
+                    }
+                }
+            }
+            if PreferencesState.show-liked-songs: IconButton {
+                label: PlayerState.liked ? "Unlike song" : "Like song";
+                width: 28px;
+                height: 28px;
+                icon-size: 18px;
+                icon: PlayerState.liked ? Icons.heartFilled : Icons.heart;
+                enabled: PlayerState.now.id>0;
+                active: PlayerState.liked;
+                filled-active: true;
+                clicked=>{
+                    PlayerState.toggle-like();
+                }
+            }
+            IconButton {
+                label: "Add to playlist";
+                width: 28px;
+                height: 28px;
+                icon-size: 18px;
+                icon: Icons.playlistAdd;
+                filled-active: true;
+                enabled: PlayerState.now.id>0;
+                active: DialogState.playlist-picker-open;
+                clicked=>{
+                    if DialogState.playlist-picker-open {
+                        DialogState.playlist-picker-open=false;
+                    } else {
+                        DialogState.playlist-picker-x=self.absolute-position.x/1px;
+                        DialogState.playlist-picker-y=self.absolute-position.y/1px;
+                        DialogState.playlist-action("open-current","");
+                        PlayerState.queue-open=false;
+                    }
+                }
+            }
+            IconButton {
+                label: "Lyrics";
+                width: 28px;
+                height: 28px;
+                icon-size: 18px;
+                icon: Icons.lyrics;
+                filled-active: true;
+                enabled: PlayerState.now.path!="";
+                active: LyricsState.lyrics-open;
+                clicked=>{
+                    LyricsState.lyrics-open=!LyricsState.lyrics-open;
+                    PlayerState.queue-open=false;
+                    DialogState.playlist-picker-open=false;
+                }
+            }
+            IconButton {
+                label: "Queue";
+                width: 28px;
+                height: 28px;
+                icon: Icons.queue;
+                filled-active: true;
+                active: PlayerState.queue-open;
+                clicked=>{
+                    PlayerState.queue-open=!PlayerState.queue-open;
+                    if PlayerState.queue-open {
+                        DialogState.playlist-picker-open=false;
+                        PlayerState.command("queue-preview",0);
+                    }
+                }
+            }
+            VolumeControl {
+                width: 28px;
+                height: 28px;
+            }
+        }
+        SeekBar {
+            height: 24px;
+        }
+        PlaybackControls {
+            height: 44px;
+        }
+    }
+}
+
+// Reuse cached glyph pixels in thin strips at the viewport edges. Software
+// rendering does not support gradient image masks; no row is rasterized again.

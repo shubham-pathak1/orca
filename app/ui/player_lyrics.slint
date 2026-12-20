@@ -1,0 +1,323 @@
+import { ListView } from "std-widgets.slint";
+import { AppState, LibraryState, PlayerState, LyricsState, PreferencesState, DialogState, LyricRender, Song } from "state.slint";
+import { Icons } from "icons.slint";
+import { TrackTitle, IconButton, TextButton, AmbientBackground, CoverImage, ActionFocus } from "controls.slint";
+import { PlaybackControls, SeekBar, VolumeControl } from "playback_controls.slint";
+import { PlayerDragArea } from "player_bar.slint";
+component LyricImage inherits Rectangle {
+    in property<image> source;
+    in property<color> tint: transparent;
+    in property<length> view-y;
+    in property<length> viewport-height;
+    in property<bool> fade-top;
+    in property<bool> fade-bottom;
+    private property<length> edge: min(28px,root.viewport-height/6);
+    private property<bool> at-edge: (root.fade-top && root.view-y<root.edge && root.view-y+root.height>0px) || (root.fade-bottom && root.view-y<root.viewport-height && root.view-y+root.height>root.viewport-height - root.edge);
+    Rectangle {
+        y: clamp((root.fade-top ? root.edge : 0px) - root.view-y,0px,root.height);
+        height: max(0px,min(root.height,root.viewport-height - (root.fade-bottom ? root.edge : 0px) - root.view-y) - self.y);
+        visible: self.height>0px;
+        clip: true;
+        Image {
+            x: 0px;
+            y: -parent.y;
+            width: root.width;
+            height: root.height;
+            source: root.source;
+            colorize: root.tint;
+            image-fit: fill;
+        }
+    }
+    for band in (root.at-edge ? 16 : 0): Rectangle {
+        private property<length> start: (band<8 ? band*root.edge/8 : root.viewport-height - root.edge+(band - 8)*root.edge/8) - root.view-y;
+        y: clamp(self.start,0px,root.height);
+        height: max(0px,min(root.height,self.start+root.edge/8) - self.y);
+        visible: self.height>0px && (band<8 ? root.fade-top : root.fade-bottom);
+        clip: true;
+        opacity: band<8 ? band/7.0 : 1 - (band - 8)/7.0;
+        Image {
+            x: 0px;
+            y: -parent.y;
+            width: root.width;
+            height: root.height;
+            source: root.source;
+            colorize: root.tint;
+            image-fit: fill;
+        }
+    }
+}
+
+export component LyricsViewport inherits Rectangle {
+    callback activity;
+    in property<bool> artwork-tint: false;
+    in property<bool> dark;
+    in property<length> font-size: 32px;
+    private property<color> ink: root.dark ? white : PreferencesState.ink;
+    private property<color> inactive-ink: root.artwork-tint && PreferencesState.dynamic-accent ? root.ink.mix(root.dark ? PlayerState.player-accent : PreferencesState.accent,root.dark ? 0.12 : 0.08) : root.ink;
+    private property<bool> retryable: LyricsState.lyrics-status=="Lyrics not found." || LyricsState.lyrics-status=="Couldn't fetch lyrics. Please try again later.";
+    clip: true;
+    private property<length> gutter: PreferencesState.blur-unfocused-lyrics && PreferencesState.lyrics-blur-strength>0 ? ceil((clamp(PreferencesState.lyrics-blur-strength,0,100)*0.18+root.font-size/1px*0.15)*max(1,AppState.display-dpr))/max(1,AppState.display-dpr)*1px : 0px;
+    init=>{
+        LyricsState.lyrics-width=max(1px,self.width - root.gutter*2)/1px;
+        LyricsState.lyric-font-size=self.font-size/1px;
+    }
+    changed width=>{
+        LyricsState.lyrics-width=max(1px,self.width - root.gutter*2)/1px;
+    }
+    changed gutter=>{
+        LyricsState.lyrics-width=max(1px,self.width - root.gutter*2)/1px;
+    }
+    changed font-size=>{
+        LyricsState.lyric-font-size=self.font-size/1px;
+    }
+    resume-follow:=Timer {
+        interval: 5000ms;
+        triggered=>{
+            lyrics.follow=true;
+            lyrics.follow-current();
+        }
+    }
+    lyrics := Flickable {
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: LyricsState.lyric-offset(LyricsState.lyrics.length,LyricsState.lyric-layout-revision)*1px+root.gutter*2;
+        private property <bool> follow: true;
+        function pause-follow() {
+            self.follow=false;
+            resume-follow.restart();
+            root.activity();
+        }
+        flicked=>{
+            self.pause-follow();
+        }
+        changed content-y=>{
+            if !self.follow {
+                resume-follow.restart();
+            }
+        }
+        private property<string> source-path: PlayerState.now.path;
+        changed source-path=>{
+            self.follow=true;
+            resume-follow.stop();
+            self.follow-current();
+        }
+        function follow-current() {
+            let offset=root.gutter+LyricsState.lyric-offset(max(0,LyricsState.active-line),LyricsState.lyric-layout-revision)*1px;
+            let next=root.gutter+LyricsState.lyric-offset(max(0,LyricsState.active-line)+1,LyricsState.lyric-layout-revision)*1px;
+            self.content-y=-clamp(offset - self.height*0.45+min(next - offset,self.height*0.8)/2,0px,max(0px,self.content-height - self.height));
+        }
+        init=> {
+            self.follow-current();
+        }
+        changed content-height=> {
+            if self.follow {
+                self.follow-current();
+            }
+        }
+        private property <int> active-line: LyricsState.active-line;
+        changed active-line => {
+            if self.follow {
+                self.follow-current();
+            }
+        }
+        private property<int> layout-revision: LyricsState.lyric-layout-revision;
+        changed layout-revision=>{
+            if self.follow {
+                self.follow-current();
+            }
+        }
+        for line[index] in LyricsState.lyrics: Rectangle {
+            x: root.gutter;
+            y: root.gutter+LyricsState.lyric-offset(index,LyricsState.lyric-layout-revision)*1px;
+            width: max(1px,lyrics.width - root.gutter*2);
+            private property<bool> unfocused-blur: PreferencesState.blur-unfocused-lyrics && PreferencesState.lyrics-blur-strength>0 && LyricsState.active-line!=index && line.time>=0;
+            height: max(68px,(LyricsState.lyric-offset(index+1,LyricsState.lyric-layout-revision) - LyricsState.lyric-offset(index,LyricsState.lyric-layout-revision))*1px);
+            private property<bool> in-view: self.y+self.height>=-lyrics.content-y - 84px && self.y<=-lyrics.content-y+lyrics.height+84px;
+            visible: self.in-view;
+            private property<length> row-view-y: self.y+lyrics.content-y;
+            private property<bool> clipped-top: self.row-view-y+rendered.ink-top*1px<0px;
+            private property<bool> clipped-bottom: self.row-view-y+(rendered.ink-bottom>rendered.ink-top ? rendered.ink-bottom*1px : self.height)>lyrics.height;
+            // Retain a displayed row until it leaves the viewport or its layout
+            // changes. LRU eviction must not turn a visible bitmap into a miss.
+            private property<LyricRender> retained;
+            private property<int> retained-layout: -1;
+            private property<bool> retained-current: self.in-view && self.retained-layout==LyricsState.lyric-layout-revision && self.retained.bitmap.width>0;
+            private property<LyricRender> rendered: self.retained-current ? self.retained : self.in-view ? LyricsState.lyric-render(index,LyricsState.lyric-render-revision) : LyricsState.lyric-render(-1,0);
+            changed rendered=>{
+                if self.in-view && self.rendered.bitmap.width>0 && !self.retained-current {
+                    self.retained=self.rendered;
+                    self.retained-layout=LyricsState.lyric-layout-revision;
+                }
+            }
+            changed in-view=>{
+                if !self.in-view {
+                    self.retained=LyricsState.lyric-render(-1,0);
+                    self.retained-layout=-1;
+                }
+            }
+            private property<float> line-opacity: line.time<0 ? 0.84 : LyricsState.active-line==index ? 1 : abs(LyricsState.active-line - index)==1 ? 0.56 : 0.34;
+            if in-view && rendered.bitmap.width==0 && !unfocused-blur: Text {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                text: line.text;
+                color: LyricsState.active-line==index ? root.ink : root.inactive-ink;
+                font-size: LyricsState.lyric-font-size*1px;
+                font-weight: 900;
+                wrap: word-wrap;
+                horizontal-alignment: PreferencesState.lyrics-left-aligned ? left : center;
+                vertical-alignment: center;
+                opacity: parent.line-opacity;
+            }
+            if in-view && rendered.bitmap.width>0: karaoke := Rectangle {
+                LyricImage {
+                    x: -rendered.padding*1px;
+                    y: -rendered.padding*1px;
+                    width: parent.width+rendered.padding*2px;
+                    height: parent.height+rendered.padding*2px;
+                    source: unfocused-blur && rendered.blurred.width>0 ? rendered.blurred : rendered.bitmap;
+                    tint: LyricsState.active-line==index ? root.ink : root.inactive-ink;
+                    view-y: row-view-y - rendered.padding*1px;
+                    viewport-height: lyrics.height;
+                    fade-top: clipped-top;
+                    fade-bottom: clipped-bottom;
+                    opacity: line.time<0 ? 0.84 : LyricsState.active-line==index && line.words.length>0 ? 0.34 : LyricsState.active-line==index ? 1 : abs(LyricsState.active-line - index)==1 ? 0.56 : 0.34;
+                }
+                for span in (LyricsState.active-line==index ? rendered.spans : []): sweep := Rectangle {
+                    private property<float> progress: clamp((LyricsState.lyric-position - span.time)/max(1,span.end-time - span.time),0,1);
+                    private property<length> feather: PreferencesState.soft-lyric-sweep ? min(10px,self.width,span.width*1px - self.width) : 0px;
+                    x: (span.x+(span.rtl ? span.width*(1 - self.progress) : 0))*1px;
+                    y: span.y*1px;
+                    width: span.width*self.progress*1px;
+                    height: span.height*1px;
+                    visible: self.progress>0;
+                    // Narrow clips reuse the cached glyphs at the moving edge.
+                    for band in (sweep.feather>0px ? 5 : 1): Rectangle {
+                        width: band==0 ? sweep.width - sweep.feather : sweep.feather/4;
+                        x: span.rtl ? (band==0 ? sweep.feather : (4 - band)*self.width)
+                            : (band==0 ? 0px : sweep.width - sweep.feather+(band - 1)*self.width);
+                        height: sweep.height;
+                        clip: true;
+                        visible: self.width>0px;
+                        opacity: band==0 ? 1 : (5 - band)/5.0;
+                        LyricImage {
+                            x: -sweep.x - parent.x - rendered.padding*1px;
+                            y: -sweep.y - rendered.padding*1px;
+                            width: karaoke.width+rendered.padding*2px;
+                            height: karaoke.height+rendered.padding*2px;
+                            source: rendered.bitmap;
+                            tint: root.ink;
+                            view-y: row-view-y - rendered.padding*1px;
+                            viewport-height: lyrics.height;
+                            fade-top: clipped-top;
+                            fade-bottom: clipped-bottom;
+                        }
+                    }
+                }
+            }
+            PlayerDragArea {
+                private property<bool> over-timed-lyric: line.time>=0 && rendered.ink-right>rendered.ink-left && rendered.ink-bottom>rendered.ink-top
+                    && self.mouse-x>=rendered.ink-left*1px - 8px && self.mouse-x<=rendered.ink-right*1px+8px
+                    && self.mouse-y>=rendered.ink-top*1px - 8px && self.mouse-y<=rendered.ink-bottom*1px+8px;
+                mouse-cursor: self.over-timed-lyric ? MouseCursor.pointer : MouseCursor.default;
+                activity=>{
+                    root.activity();
+                }
+                tapped => {
+                    if self.over-timed-lyric {
+                        lyrics.follow=true;
+                        resume-follow.stop();
+                        PlayerState.seek(line.time);
+                        lyrics.follow-current();
+                    }
+                }
+                scroll-event(event)=>{
+                    if abs(event.delta-x) > abs(event.delta-y) * 1.5 {
+                        PlayerState.player-swipe(event.delta-x / 1px,event.delta-y / 1px);
+                        return accept;
+                    }
+                    lyrics.pause-follow();
+                    return reject;
+                }
+            }
+        }
+    }
+    if LyricsState.lyrics.length==0: Rectangle {
+        VerticalLayout {
+            y: (parent.height - self.height)/2;
+            width: parent.width;
+            height: root.retryable ? 108px : 48px;
+            spacing: 12px;
+            alignment: center;
+            Text {
+                height: 48px;
+                text: LyricsState.lyrics-refreshing ? "Just a sec, fetching lyrics..." : LyricsState.lyrics-status;
+                color: root.ink.with-alpha(0.72);
+                font-size: 18px*PreferencesState.scale;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            if root.retryable && !LyricsState.lyrics-refreshing: Rectangle {
+                height: 40px;
+                TextButton {
+                    x: (parent.width - self.width)/2;
+                    layer: PlayerState.full-player ? "full" : "browse";
+                    dark: root.dark;
+                    text: "Try again";
+                    clicked=>{
+                        LyricsState.lyrics-refreshing=true;
+                        LyricsState.refresh-lyrics();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component InlineLyricsPanel inherits Rectangle {
+    in property<length> panel-width;
+    in property<length> panel-height;
+    in property<bool> overlay: false;
+    width: root.panel-width;
+    height: root.panel-height;
+    background: root.overlay ? PreferencesState.base : transparent;
+    Rectangle {
+        x: 0px;
+        width: 1px;
+        height: parent.height;
+        background: PreferencesState.ink.with-alpha(0.12);
+    }
+    IconButton {
+        label: "Refresh lyrics";
+        x: parent.width - 96px;
+        y: 12px;
+        width: 32px;
+        height: 32px;
+        icon: Icons.refresh;
+        enabled: PlayerState.now.path!="" && !LyricsState.lyrics-refreshing;
+        clicked=>{
+            LyricsState.lyrics-refreshing=true;
+            LyricsState.refresh-lyrics();
+        }
+    }
+    IconButton {
+        label: "Close lyrics";
+        x: parent.width - 56px;
+        y: 12px;
+        width: 32px;
+        height: 32px;
+        icon: Icons.close;
+        clicked=>{
+            LyricsState.lyrics-open=false;
+        }
+    }
+    LyricsViewport {
+        x: 24px;
+        y: 60px;
+        width: parent.width - 48px;
+        height: parent.height - 76px;
+        font-size: clamp(root.width*0.065,23px,30px)*PreferencesState.scale;
+    }
+}
