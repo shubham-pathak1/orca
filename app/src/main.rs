@@ -110,14 +110,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     selector.select()?;
     eprintln!("Orca renderer: {renderer}");
     let audio = !args.iter().any(|a| a == "--no-audio");
+    // Lock before migration or opening the database; keep the guard alive
+    // until the worker has joined and the final settings have been saved.
+    let profile_lock;
     let directory = if let Some(path) = argument_value(&args, "--data-dir") {
-        PathBuf::from(path)
+        let directory = PathBuf::from(path);
+        profile_lock = infrastructure::profile::lock_profile(&directory)?;
+        directory
     } else if let Some(base) = std::env::var_os("LOCALAPPDATA") {
-        orca_services::migrate_profile_directory(&PathBuf::from(base))?
+        let base = PathBuf::from(base);
+        profile_lock = infrastructure::profile::lock_profile(&base.join("Orca"))?;
+        let legacy = base.join("OrcaSlintTauri");
+        let _legacy_lock = legacy
+            .exists()
+            .then(|| infrastructure::profile::lock_profile(&legacy))
+            .transpose()?;
+        orca_services::migrate_profile_directory(&base)?
     } else if let Some(base) = std::env::var_os("XDG_DATA_HOME") {
-        PathBuf::from(base).join("orca-slint")
+        let directory = PathBuf::from(base).join("orca-slint");
+        profile_lock = infrastructure::profile::lock_profile(&directory)?;
+        directory
     } else {
-        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/orca-slint")
+        let directory = PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+            .join(".local/share/orca-slint");
+        profile_lock = infrastructure::profile::lock_profile(&directory)?;
+        directory
     };
     std::fs::create_dir_all(&directory)?;
     // An explicit profile is isolated unless a legacy database is also requested.
@@ -183,5 +200,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     drop(desktop);
     drop(worker);
     persistence::write_json(&directory.join("slint-settings.json"), &final_settings)?;
+    drop(profile_lock);
     Ok(())
 }
