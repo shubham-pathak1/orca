@@ -1,6 +1,33 @@
 //! AppWorker-owned state; unrelated catalog changes cannot mutate playback plans.
 use crate::{navigation::Navigation, playback_flow::PlaybackErrors};
 use orca_services::types::Query;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+
+/// A cancelled generation stays cancelled even if automatic artwork is re-enabled.
+#[derive(Default)]
+pub(super) struct AutomaticArtworkControl {
+    token: Mutex<Option<Arc<AtomicBool>>>,
+}
+
+impl AutomaticArtworkControl {
+    pub(super) fn set_enabled(&self, enabled: bool, stop: &AtomicBool) {
+        let mut token = self.token.lock().unwrap();
+        if enabled && !stop.load(Ordering::Acquire) {
+            if token.is_none() {
+                *token = Some(Arc::new(AtomicBool::new(false)));
+            }
+        } else if let Some(previous) = token.take() {
+            previous.store(true, Ordering::Release);
+        }
+    }
+
+    pub(super) fn current(&self) -> Option<Arc<AtomicBool>> {
+        self.token.lock().unwrap().clone()
+    }
+}
 pub(super) struct PendingSession {
     pub path: String,
     pub position: u64,

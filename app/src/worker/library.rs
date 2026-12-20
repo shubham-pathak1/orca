@@ -1,5 +1,5 @@
 //! Run the service request loop and coordinate catalog, playback and scan state.
-use super::state::{CatalogState, PlaybackState};
+use super::state::{AutomaticArtworkControl, CatalogState, PlaybackState};
 use super::{catalog_letter_index, metadata, shutdown_state};
 use crate::jobs::LatestJob;
 use crate::persistence::{read_json, write_json};
@@ -30,7 +30,7 @@ pub(super) struct LibraryWorker {
     pub worker_stop: Arc<AtomicBool>,
     pub revision: Arc<AtomicU64>,
     pub query_revision: Arc<AtomicU64>,
-    pub auto_artwork: Arc<AtomicBool>,
+    pub auto_artwork_cancel: Arc<AutomaticArtworkControl>,
     pub events: Sender<Event>,
     pub requests: Receiver<Request>,
     pub operations: mpsc::SyncSender<OperationRequest>,
@@ -44,7 +44,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
         worker_stop,
         revision,
         query_revision,
-        auto_artwork,
+        auto_artwork_cancel,
         events,
         requests,
         operations,
@@ -67,7 +67,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
     let mut collection_path = String::new();
     let mut collection_query = None;
     let mut collection_cleared = false;
-    auto_artwork.store(settings.auto_artwork, Ordering::Relaxed);
+    auto_artwork_cancel.set_enabled(settings.auto_artwork, &worker_stop);
     let mut session = read_session(&directory.join("slint-session.json")).unwrap_or_default();
     if !session.navigation.order.is_empty() {
         let ids = backend.ids_for_paths(&session.navigation.order);
@@ -562,7 +562,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             }
                         }
                         settings = value;
-                        auto_artwork.store(settings.auto_artwork, Ordering::Relaxed);
+                        auto_artwork_cancel.set_enabled(settings.auto_artwork, &worker_stop);
                         write_json(&directory.join("slint-settings.json"), &settings)?;
                     }
                     Request::OutputDevices => {

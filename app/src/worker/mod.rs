@@ -79,6 +79,7 @@ pub struct AppWorker {
     pub romanization_generation: Arc<AtomicU64>,
     romanization_jobs: LatestJob<(u64, Vec<String>, orca_services::types::RomanizationPolicy)>,
     bulk_cancel: Arc<AtomicBool>,
+    auto_artwork_cancel: Arc<state::AutomaticArtworkControl>,
     pub(crate) artwork_demand:
         crate::jobs::LatestJob<orca_services::operation_types::ArtworkDemand>,
     pub tx: Sender<Request>,
@@ -98,6 +99,7 @@ impl AppWorker {
                 romanization_generation: Arc::new(AtomicU64::new(0)),
                 romanization_jobs: latest_channel().0,
                 bulk_cancel: Arc::new(AtomicBool::new(true)),
+                auto_artwork_cancel: Arc::new(state::AutomaticArtworkControl::default()),
                 artwork_demand: latest_channel().0,
                 tx,
                 rx,
@@ -121,7 +123,7 @@ impl AppWorker {
         let (lyrics_jobs, lyrics_rx) = latest_channel::<(u64, String, bool)>();
         let (operations, operation_rx) = mpsc::sync_channel::<OperationRequest>(8);
         let stop = Arc::new(AtomicBool::new(false));
-        let auto_artwork = Arc::new(AtomicBool::new(false));
+        let auto_artwork_cancel = Arc::new(state::AutomaticArtworkControl::default());
         let analysis_generation = Arc::new(AtomicU64::new(0));
         let latest_query = Arc::new(AtomicU64::new(0));
         let mut handles = background::spawn_background_workers(background::BackgroundWorkers {
@@ -132,7 +134,7 @@ impl AppWorker {
             directory: directory.clone(),
             stop: stop.clone(),
             events: events.clone(),
-            auto_artwork: auto_artwork.clone(),
+            auto_artwork_cancel: auto_artwork_cancel.clone(),
             analysis_generation: analysis_generation.clone(),
             operation_rx,
             analysis_rx,
@@ -141,6 +143,7 @@ impl AppWorker {
         let worker_stop = stop.clone();
         let revision = analysis_generation.clone();
         let query_revision = latest_query.clone();
+        let artwork_cancel = auto_artwork_cancel.clone();
         handles.push(thread::spawn(move || {
             library::run_library_loop(library::LibraryWorker {
                 directory,
@@ -148,7 +151,7 @@ impl AppWorker {
                 worker_stop,
                 revision,
                 query_revision,
-                auto_artwork,
+                auto_artwork_cancel: artwork_cancel,
                 events,
                 requests,
                 operations,
@@ -161,6 +164,7 @@ impl AppWorker {
             romanization_generation,
             romanization_jobs,
             bulk_cancel,
+            auto_artwork_cancel,
             artwork_demand,
             tx,
             rx,
@@ -195,7 +199,8 @@ impl AppWorker {
 impl Drop for AppWorker {
     fn drop(&mut self) {
         self.bulk_cancel.store(true, Ordering::Relaxed);
-        self.stop.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Release);
+        self.auto_artwork_cancel.set_enabled(false, &self.stop);
         self.romanization_jobs.wake();
         let _ = self.tx.send(Request::Shutdown);
         for handle in self.handles.drain(..) {

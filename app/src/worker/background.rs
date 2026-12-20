@@ -28,7 +28,7 @@ pub(super) struct BackgroundWorkers {
     pub directory: PathBuf,
     pub stop: Arc<AtomicBool>,
     pub events: Sender<Event>,
-    pub auto_artwork: Arc<AtomicBool>,
+    pub auto_artwork_cancel: Arc<super::state::AutomaticArtworkControl>,
     pub analysis_generation: Arc<AtomicU64>,
     pub operation_rx: Receiver<OperationRequest>,
     pub analysis_rx: LatestReceiver<(u64, String, bool)>,
@@ -43,7 +43,7 @@ pub(super) fn spawn_background_workers(workers: BackgroundWorkers) -> Vec<thread
         directory,
         stop,
         events,
-        auto_artwork,
+        auto_artwork_cancel,
         analysis_generation,
         operation_rx,
         analysis_rx,
@@ -79,7 +79,7 @@ pub(super) fn spawn_background_workers(workers: BackgroundWorkers) -> Vec<thread
         let directory = directory.clone();
         let stop = stop.clone();
         let events = events.clone();
-        let auto_artwork = auto_artwork.clone();
+        let auto_artwork_cancel = auto_artwork_cancel.clone();
         handles.push(thread::spawn(move || {
             let mut backend = None;
             let mut automatic_jobs = std::collections::VecDeque::new();
@@ -88,17 +88,23 @@ pub(super) fn spawn_background_workers(workers: BackgroundWorkers) -> Vec<thread
             let mut bulk_retry_at: Option<std::time::Instant> = None;
             let mut artwork_published = std::time::Instant::now();
             let mut latest_demand = None;
-            let mut last_enabled = false;
+            let mut last_token: Option<Arc<AtomicBool>> = None;
             let mut attempted = std::collections::HashSet::new();
             let mut refill = false;
             while !stop.load(Ordering::Relaxed) {
                 let update = artwork_rx.try_receive();
-                let enabled = auto_artwork.load(Ordering::Relaxed);
-                let changed = update.is_some() || enabled != last_enabled;
+                let token = auto_artwork_cancel.current();
+                let enabled = token.is_some();
+                let changed = update.is_some()
+                    || match (&token, &last_token) {
+                        (Some(current), Some(previous)) => !Arc::ptr_eq(current, previous),
+                        (None, None) => false,
+                        _ => true,
+                    };
                 if let Some(demand) = update {
                     latest_demand = Some(demand);
                 }
-                last_enabled = enabled;
+                last_token = token.clone();
                 if changed {
                     attempted.clear();
                     refill = true;
@@ -117,7 +123,7 @@ pub(super) fn spawn_background_workers(workers: BackgroundWorkers) -> Vec<thread
                         }
                     }
                 }
-                if !auto_artwork.load(Ordering::Relaxed) {
+                if !enabled {
                     automatic_jobs.clear();
                 }
                 if enabled && refill && automatic_jobs.is_empty() {
@@ -209,12 +215,18 @@ pub(super) fn spawn_background_workers(workers: BackgroundWorkers) -> Vec<thread
                     }
                 }
                 if automatic {
+                    let Some(token) = token else { continue };
+                    if token.load(Ordering::Acquire) || stop.load(Ordering::Acquire) {
+                        continue;
+                    }
                     let result = backend
                         .as_ref()
                         .unwrap()
-                        .execute_cancellable(&request, &stop);
-                    if !stop.load(Ordering::Relaxed) {
+                        .execute_cancellable(&request, &token);
+                    if !stop.load(Ordering::Acquire) {
                         artwork_batch.record(&result);
+                    }
+                    if !stop.load(Ordering::Acquire) && !token.load(Ordering::Acquire) {
                         if let OperationRequest::FetchCoverAuto(fetch) = &request {
                             attempted.insert(orca_services::operation_types::CollectionIdentity {
                                 kind: fetch.kind.clone(),
@@ -395,7 +407,7 @@ mod tests {
             directory: path.clone(),
             stop: stop.clone(),
             events,
-            auto_artwork: Default::default(),
+            auto_artwork_cancel: Arc::new(crate::worker::state::AutomaticArtworkControl::default()),
             analysis_generation: Arc::new(AtomicU64::new(4)),
             operation_rx,
             analysis_rx,
