@@ -67,8 +67,7 @@ fn capture(wav: &Wav, rate: u32, volume: f32, samples: usize, position: Duration
         &sink,
         wav.0.to_str().unwrap(),
         position,
-        false,
-        [0.0; 5],
+        &Arc::new(super::equalizer::EqControl::default()),
         &gain,
         &peaks,
     )
@@ -199,8 +198,7 @@ fn short_tracks_and_partial_chunks_have_exact_resampled_duration() {
             let (_, source) = create_track_source(
                 wav.0.to_str().unwrap(),
                 Duration::ZERO,
-                false,
-                [0.0; 5],
+                &Arc::new(super::equalizer::EqControl::default()),
                 &Arc::new(AtomicBool::new(false)),
                 &Arc::new(Mutex::new(Default::default())),
                 None,
@@ -261,8 +259,7 @@ fn queued_rate_changes_keep_channel_order_without_initializing_next_track_early(
         &sink,
         first.0.to_str().unwrap(),
         Duration::ZERO,
-        false,
-        [0.0; 5],
+        &Arc::new(super::equalizer::EqControl::default()),
         &gain,
         &peaks,
     )
@@ -272,8 +269,7 @@ fn queued_rate_changes_keep_channel_order_without_initializing_next_track_early(
     let (_, next) = create_track_source(
         second.0.to_str().unwrap(),
         Duration::ZERO,
-        false,
-        [0.0; 5],
+        &Arc::new(super::equalizer::EqControl::default()),
         &gain,
         &peaks,
         Some(Box::new(move |_| {
@@ -338,8 +334,7 @@ fn mono_mapping_and_in_place_resampler_seek_clear_old_samples() {
         let (_, source) = create_track_source(
             wav.0.to_str().unwrap(),
             Duration::ZERO,
-            false,
-            [0.0; 5],
+            &Arc::new(super::equalizer::EqControl::default()),
             &Arc::new(AtomicBool::new(false)),
             &Arc::new(Mutex::new(Default::default())),
             None,
@@ -395,8 +390,7 @@ fn buffered_endpoint_handoff_preserves_samples_across_chunk_boundaries() {
         &sink,
         wav.0.to_str().unwrap(),
         Duration::ZERO,
-        false,
-        [0.0; 5],
+        &Arc::new(super::equalizer::EqControl::default()),
         &Arc::new(AtomicBool::new(false)),
         &Arc::new(Mutex::new(Default::default())),
     )

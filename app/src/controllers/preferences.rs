@@ -65,6 +65,7 @@ pub(crate) fn settings_from_ui(ui: &OrcaWindow) -> Settings {
         .collect(),
         gapless: ui.preferences().get_gapless(),
         replaygain: ui.preferences().get_replaygain(),
+        equalizer: equalizer_from_ui(ui),
         output: orca_services::types::OutputPreference {
             device_id: ui.player().get_output_device_id().into(),
             exclusive: ui.player().get_output_exclusive(),
@@ -162,6 +163,14 @@ pub(crate) fn apply_settings(ui: &OrcaWindow, s: Settings) {
         .set_sidebar_years(s.sidebar_pages.iter().any(|page| page == "years"));
     ui.preferences().set_gapless(s.gapless);
     ui.preferences().set_replaygain(s.replaygain);
+    let eq = s.equalizer.validated();
+    ui.preferences().set_eq_enabled(eq.enabled);
+    ui.preferences().set_eq_bass(eq.gains[0]);
+    ui.preferences().set_eq_low_mid(eq.gains[1]);
+    ui.preferences().set_eq_mid(eq.gains[2]);
+    ui.preferences().set_eq_high_mid(eq.gains[3]);
+    ui.preferences().set_eq_treble(eq.gains[4]);
+    ui.preferences().set_eq_preamp(eq.preamp);
     ui.player().set_output_device_id(s.output.device_id.into());
     ui.player().set_output_exclusive(s.output.exclusive);
     ui.player().set_output_unprocessed(s.output.unprocessed);
@@ -303,6 +312,14 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>, timer: Rc<Timer>) {
         let tx = tx.clone();
         let weak = ui.as_weak();
         let timer = timer.clone();
+        let eq_tx = tx.clone();
+        let eq_weak = weak.clone();
+        ui.preferences().on_equalizer_changed(move || {
+            if let Some(ui) = eq_weak.upgrade() {
+                let _ = eq_tx.send(Request::Equalizer(equalizer_from_ui(&ui)));
+                ui.preferences().invoke_save_settings();
+            }
+        });
         ui.preferences().on_save_settings(move || {
             let tx = tx.clone();
             let weak = weak.clone();
@@ -381,4 +398,20 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>, timer: Rc<Timer>) {
             }
         });
     }
+}
+
+fn equalizer_from_ui(ui: &OrcaWindow) -> orca_services::types::EqualizerSettings {
+    let prefs = ui.preferences();
+    orca_services::types::EqualizerSettings {
+        enabled: prefs.get_eq_enabled(),
+        gains: [
+            prefs.get_eq_bass(),
+            prefs.get_eq_low_mid(),
+            prefs.get_eq_mid(),
+            prefs.get_eq_high_mid(),
+            prefs.get_eq_treble(),
+        ],
+        preamp: prefs.get_eq_preamp(),
+    }
+    .validated()
 }

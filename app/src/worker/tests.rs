@@ -596,6 +596,11 @@ fn last_settings_survive_immediate_shutdown_and_restart_without_audio() {
         sidebar_pages: vec!["songs".into(), "years".into()],
         gapless: false,
         replaygain: true,
+        equalizer: orca_services::types::EqualizerSettings {
+            enabled: true,
+            gains: [1.0, 2.0, 0.0, -2.0, 3.0],
+            preamp: -3.0,
+        },
         auto_artwork: true,
         icon_sidebar: false,
         seek_style: "classic".into(),

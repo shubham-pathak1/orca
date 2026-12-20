@@ -171,6 +171,9 @@ impl Backend {
                 AudioCommand::SetVolume(value.clamp(0.0, 1.0))
             }
             PlaybackCommand::ReplayGain(enabled) => AudioCommand::SetReplayGain(enabled),
+            PlaybackCommand::Equalizer(settings) => {
+                AudioCommand::SetEqualizer(settings.validated())
+            }
         };
         tx.send(cmd).map_err(|_| "Audio device unavailable".into())
     }

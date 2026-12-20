@@ -1,3 +1,4 @@
+use super::equalizer::EqControl;
 use super::output_source::{OutputFormat, PlaybackSink as Sink};
 use super::sources::{create_track_source, load_track_into_sink, track_sample_rate};
 use super::{report_playback_error, AudioCommand, PlaybackState, VisualizerData};
@@ -32,61 +33,12 @@ fn open_output(
     Ok((handle, status))
 }
 
-fn restart_current_with_eq(
-    sink: &Sink,
-    state: &Arc<Mutex<PlaybackState>>,
-    playing_flag: &mut bool,
-    position_base_ms: &mut u64,
-    eq: (bool, [f32; 5]),
-    replaygain: &Arc<AtomicBool>,
-    visualizer: &Arc<Mutex<std::collections::VecDeque<f32>>>,
-) {
-    let (eq_enabled, eq_gains) = eq;
-    let snapshot = state
-        .lock()
-        .ok()
-        .map(|s| (s.current_path.clone(), s.position_ms, s.is_playing));
-
-    let Some((Some(path), position_ms, was_playing)) = snapshot else {
-        return;
-    };
-
-    match load_track_into_sink(
-        sink,
-        &path,
-        Duration::from_millis(position_ms),
-        eq_enabled,
-        eq_gains,
-        replaygain,
-        visualizer,
-    ) {
-        Ok(duration_ms) => {
-            *position_base_ms = position_ms;
-            if was_playing {
-                sink.play();
-                *playing_flag = true;
-            } else {
-                sink.pause();
-                *playing_flag = false;
-            }
-
-            if let Ok(mut s) = state.lock() {
-                s.current_path = Some(path);
-                s.position_ms = position_ms;
-                s.duration_ms = duration_ms;
-                s.is_playing = was_playing;
-            }
-        }
-        Err(err) => error!("Audio Engine: Failed to reload track with updated EQ: {err}"),
-    }
-}
-
 fn append_queued_track(
     sink: &Sink,
     path: &str,
     generation: u64,
     sender: &mpsc::Sender<AudioCommand>,
-    eq: (bool, [f32; 5]),
+    equalizer: &Arc<EqControl>,
     replaygain: &Arc<AtomicBool>,
     visualizer: &Arc<Mutex<std::collections::VecDeque<f32>>>,
 ) -> Result<(), String> {
@@ -98,8 +50,7 @@ fn append_queued_track(
     let (_, source) = create_track_source(
         path,
         Duration::ZERO,
-        eq.0,
-        eq.1,
+        equalizer,
         replaygain,
         visualizer,
         Some(on_start),
@@ -190,8 +141,7 @@ where
         let mut fade_duration: Duration = Duration::from_secs(0);
 
         let mut playing = false;
-        let mut eq_enabled = false;
-        let mut eq_gains = [0.0f32; 5];
+        let equalizer = Arc::new(EqControl::default());
         let mut global_volume = 1.0f32;
         let mut requested_output = OutputConfig::default();
         let mut pending_command = None;
@@ -285,8 +235,7 @@ where
                             first,
                             restore_current,
                             &replaygain,
-                            &mut eq_enabled,
-                            &mut eq_gains,
+                            &equalizer,
                             &mut global_volume,
                         );
                         let mut state = thread_state.lock().unwrap();
@@ -461,8 +410,6 @@ where
                             | AudioCommand::SeekTrack { .. }
                             | AudioCommand::LoadPaused(_, _)
                             | AudioCommand::ClearQueued
-                            | AudioCommand::SetEqEnabled(_)
-                            | AudioCommand::SetEqGains(_)
                     )
                 {
                     report_playback_error(
@@ -491,8 +438,6 @@ where
                         | AudioCommand::Seek(_)
                         | AudioCommand::SeekTrack { .. }
                         | AudioCommand::ClearQueued
-                        | AudioCommand::SetEqEnabled(_)
-                        | AudioCommand::SetEqGains(_)
                 ) {
                     deferred_next = None;
                     if let Some(handle) = output.as_ref() {
@@ -585,8 +530,7 @@ where
                                         &primary,
                                         path,
                                         Duration::from_millis(resume_position),
-                                        eq_enabled,
-                                        eq_gains,
+                                        &equalizer,
                                         &replaygain,
                                         &thread_vis,
                                     ) {
@@ -639,8 +583,7 @@ where
                             &primary,
                             &path,
                             start_position,
-                            eq_enabled,
-                            eq_gains,
+                            &equalizer,
                             &replaygain,
                             &thread_vis,
                         ) {
@@ -687,8 +630,7 @@ where
                             &primary,
                             &path,
                             start_position,
-                            eq_enabled,
-                            eq_gains,
+                            &equalizer,
                             &replaygain,
                             &thread_vis,
                         ) {
@@ -732,8 +674,7 @@ where
                                 &secondary,
                                 &path,
                                 Duration::from_millis(0),
-                                eq_enabled,
-                                eq_gains,
+                                &equalizer,
                                 &replaygain,
                                 &thread_vis,
                             ) {
@@ -811,8 +752,7 @@ where
                                 &primary,
                                 path,
                                 Duration::from_millis(position_base_ms),
-                                eq_enabled,
-                                eq_gains,
+                                &equalizer,
                                 &replaygain,
                                 &thread_vis,
                             ) {
@@ -825,7 +765,7 @@ where
                                     &next,
                                     source_generation,
                                     &thread_tx,
-                                    (eq_enabled, eq_gains),
+                                    &equalizer,
                                     &replaygain,
                                     &thread_vis,
                                 ) {
@@ -859,8 +799,7 @@ where
                                         &primary,
                                         path,
                                         pos,
-                                        eq_enabled,
-                                        eq_gains,
+                                        &equalizer,
                                         &replaygain,
                                         &thread_vis,
                                     )
@@ -880,8 +819,7 @@ where
                                         &primary,
                                         path,
                                         pos,
-                                        eq_enabled,
-                                        eq_gains,
+                                        &equalizer,
                                         &replaygain,
                                         &thread_vis,
                                     )
@@ -926,31 +864,8 @@ where
                     AudioCommand::SetReplayGain(enabled) => {
                         replaygain.store(enabled, Ordering::Relaxed);
                     }
-                    AudioCommand::SetEqEnabled(enabled) => {
-                        eq_enabled = enabled;
-                        restart_current_with_eq(
-                            &primary,
-                            &thread_state,
-                            &mut playing,
-                            &mut position_base_ms,
-                            (eq_enabled, eq_gains),
-                            &replaygain,
-                            &thread_vis,
-                        );
-                    }
-                    AudioCommand::SetEqGains(gains) => {
-                        eq_gains = gains;
-                        if eq_enabled {
-                            restart_current_with_eq(
-                                &primary,
-                                &thread_state,
-                                &mut playing,
-                                &mut position_base_ms,
-                                (eq_enabled, eq_gains),
-                                &replaygain,
-                                &thread_vis,
-                            );
-                        }
+                    AudioCommand::SetEqualizer(settings) => {
+                        equalizer.set(settings);
                     }
                     AudioCommand::Stop => {
                         deferred_next = None;
@@ -987,8 +902,7 @@ where
                                 &primary,
                                 path,
                                 Duration::from_millis(position),
-                                eq_enabled,
-                                eq_gains,
+                                &equalizer,
                                 &replaygain,
                                 &thread_vis,
                             ) {
@@ -1043,7 +957,7 @@ where
                             &path,
                             source_generation,
                             &thread_tx,
-                            (eq_enabled, eq_gains),
+                            &equalizer,
                             &replaygain,
                             &thread_vis,
                         ) {

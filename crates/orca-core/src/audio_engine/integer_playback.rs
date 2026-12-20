@@ -1,5 +1,6 @@
 //! Unprocessed playback owns a separate integer source and endpoint. The
 //! processed Rodio mixer is stopped before entering this loop.
+use super::equalizer::EqControl;
 use super::{AudioCommand, PlaybackState};
 use crate::{
     audio_output::{IntegerOutput, OutputConfig, OutputStatus},
@@ -195,8 +196,7 @@ pub(super) fn run<F: Fn(&str, u64)>(
     first: Option<AudioCommand>,
     restore_current: bool,
     replaygain: &Arc<AtomicBool>,
-    eq_enabled: &mut bool,
-    eq_gains: &mut [f32; 5],
+    equalizer: &Arc<EqControl>,
     processed_volume: &mut f32,
 ) -> Exit {
     let previous = state.lock().unwrap().clone();
@@ -359,12 +359,8 @@ pub(super) fn run<F: Fn(&str, u64)>(
                     replaygain.store(enabled, Ordering::Relaxed);
                     Ok(())
                 }
-                AudioCommand::SetEqEnabled(enabled) => {
-                    *eq_enabled = enabled;
-                    Ok(())
-                }
-                AudioCommand::SetEqGains(gains) => {
-                    *eq_gains = gains;
+                AudioCommand::SetEqualizer(settings) => {
+                    equalizer.set(settings);
                     Ok(())
                 }
                 // Volume preferences remain owned by the processed path. This
@@ -492,8 +488,7 @@ mod tests {
             None,
             true,
             &Arc::new(AtomicBool::new(false)),
-            &mut false,
-            &mut [0.0; 5],
+            &Arc::new(EqControl::default()),
             &mut 1.0,
         );
         let Exit::RetryShared { track, .. } = exit else {

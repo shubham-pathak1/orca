@@ -6,6 +6,7 @@ pub use metadata::{
     AdvancedMetadata, MetadataAssetKind, MetadataDocument, MetadataEdit, MetadataFields,
     MetadataRequest,
 };
+pub use orca_core::audio_engine::EqualizerSettings;
 pub use playback::{OutputDevice, OutputPreference, OutputStatus};
 pub use playback::{PlaybackCommand, PlaylistChange, PlaylistEdit};
 pub use romanization::{

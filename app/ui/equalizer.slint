@@ -1,0 +1,88 @@
+import { ComboBox } from "std-widgets.slint";
+import { PreferencesState, PlayerState } from "state.slint";
+import { AccentSlider, ToggleSwitch } from "controls.slint";
+import { SettingRow } from "settings_controls.slint";
+
+component GainRow inherits HorizontalLayout {
+    in property<string> label;
+    in-out property<float> gain;
+    spacing: 12px;
+    Text {
+        width: 78px;
+        text: root.label;
+        color: PreferencesState.ink;
+        vertical-alignment: center;
+        font-size: 14px*PreferencesState.scale;
+    }
+    AccentSlider {
+        horizontal-stretch: 1;
+        label: root.label;
+        minimum: -12;
+        maximum: 12;
+        value: root.gain;
+        changed(value) => {
+            root.gain = round(value*10)/10;
+            PreferencesState.equalizer-changed();
+        }
+    }
+    Text {
+        width: 76px;
+        text: (root.gain>0 ? "+" : "") + root.gain + " dB";
+        color: PreferencesState.secondary-ink;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        font-size: 13px*PreferencesState.scale;
+    }
+}
+
+export component EqualizerPanel inherits VerticalLayout {
+    spacing: 8px;
+    alignment: start;
+    private property<[string]> presets: ["Custom", "Flat", "Bass boost", "Vocals", "Treble boost"];
+    private property<int> preset: PreferencesState.eq-bass==0 && PreferencesState.eq-low-mid==0 && PreferencesState.eq-mid==0 && PreferencesState.eq-high-mid==0 && PreferencesState.eq-treble==0 && PreferencesState.eq-preamp==0 ? 1 :
+        PreferencesState.eq-bass==6 && PreferencesState.eq-low-mid==3 && PreferencesState.eq-mid==0 && PreferencesState.eq-high-mid==0 && PreferencesState.eq-treble==0 && PreferencesState.eq-preamp==-6 ? 2 :
+        PreferencesState.eq-bass==-2 && PreferencesState.eq-low-mid==-1 && PreferencesState.eq-mid==3 && PreferencesState.eq-high-mid==4 && PreferencesState.eq-treble==0 && PreferencesState.eq-preamp==-4 ? 3 :
+        PreferencesState.eq-bass==0 && PreferencesState.eq-low-mid==0 && PreferencesState.eq-mid==0 && PreferencesState.eq-high-mid==3 && PreferencesState.eq-treble==6 && PreferencesState.eq-preamp==-6 ? 4 : 0;
+    SettingRow {
+        title: "Equalizer";
+        description: PlayerState.output-active-unprocessed ? "Unprocessed output bypasses equalization." : "Adjust frequency balance in processed playback.";
+        ToggleSwitch {
+            label: "Equalizer";
+            x: 178px;
+            y: 12px;
+            checked <=> PreferencesState.eq-enabled;
+            toggled => { PreferencesState.equalizer-changed(); }
+        }
+    }
+    SettingRow {
+        title: "Preset";
+        description: "Choose a frequency curve or adjust the bands below.";
+        ComboBox {
+            model: root.presets;
+            current-index: root.preset;
+            selected(value) => {
+                if value != "Custom" {
+                    PreferencesState.eq-bass = value=="Bass boost" ? 6 : value=="Vocals" ? -2 : 0;
+                    PreferencesState.eq-low-mid = value=="Bass boost" ? 3 : value=="Vocals" ? -1 : 0;
+                    PreferencesState.eq-mid = value=="Vocals" ? 3 : 0;
+                    PreferencesState.eq-high-mid = value=="Vocals" ? 4 : value=="Treble boost" ? 3 : 0;
+                    PreferencesState.eq-treble = value=="Treble boost" ? 6 : 0;
+                    PreferencesState.eq-preamp = value=="Vocals" ? -4 : value=="Flat" ? 0 : -6;
+                    PreferencesState.equalizer-changed();
+                }
+            }
+        }
+    }
+    GainRow { label: "60 Hz"; gain <=> PreferencesState.eq-bass; }
+    GainRow { label: "230 Hz"; gain <=> PreferencesState.eq-low-mid; }
+    GainRow { label: "910 Hz"; gain <=> PreferencesState.eq-mid; }
+    GainRow { label: "3.6 kHz"; gain <=> PreferencesState.eq-high-mid; }
+    GainRow { label: "14 kHz"; gain <=> PreferencesState.eq-treble; }
+    GainRow { label: "Preamp"; gain <=> PreferencesState.eq-preamp; }
+    Text {
+        text: "Reduce preamp gain when boosting bands to leave headroom.";
+        color: PreferencesState.secondary-ink;
+        font-size: 13px*PreferencesState.scale;
+        wrap: word-wrap;
+    }
+}

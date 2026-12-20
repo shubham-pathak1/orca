@@ -124,6 +124,10 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
         if let Err(error) = backend.playback_command(PlaybackCommand::Volume(session.volume)) {
             let _ = events.send(Event::Error(error));
         }
+        if let Err(error) = backend.playback_command(PlaybackCommand::Equalizer(settings.equalizer))
+        {
+            let _ = events.send(Event::Error(error));
+        }
         if !session.path.is_empty() {
             if let Err(error) = backend.playback_command(PlaybackCommand::LoadPaused {
                 path: session.path.clone(),
@@ -535,6 +539,10 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         let _ = events.send(Event::PlaylistChanged { change: action, id });
                         let _ = events.send(Event::Playlists(backend.groups("playlists", "")?));
                     }
+                    Request::Equalizer(equalizer) if audio => {
+                        backend.playback_command(PlaybackCommand::Equalizer(equalizer))?;
+                    }
+                    Request::Equalizer(_) => {}
                     Request::Settings(value) => {
                         if audio && settings.output != value.output {
                             if let Err(error) = backend.set_output_preference(&value.output) {
@@ -544,6 +552,13 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         if audio && settings.replaygain != value.replaygain {
                             if let Err(error) = backend
                                 .playback_command(PlaybackCommand::ReplayGain(value.replaygain))
+                            {
+                                let _ = events.send(Event::Error(error));
+                            }
+                        }
+                        if audio && settings.equalizer != value.equalizer {
+                            if let Err(error) = backend
+                                .playback_command(PlaybackCommand::Equalizer(value.equalizer))
                             {
                                 let _ = events.send(Event::Error(error));
                             }

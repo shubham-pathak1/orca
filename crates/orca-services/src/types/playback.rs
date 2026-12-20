@@ -54,6 +54,7 @@ pub enum PlaybackCommand {
     },
     Volume(f32),
     ReplayGain(bool),
+    Equalizer(orca_core::audio_engine::EqualizerSettings),
 }
 #[derive(Clone, Debug)]
 pub enum PlaylistEdit {

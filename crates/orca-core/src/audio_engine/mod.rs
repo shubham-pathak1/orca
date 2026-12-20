@@ -1,3 +1,5 @@
+mod equalizer;
+pub use equalizer::EqualizerSettings;
 #[cfg(windows)]
 mod integer_playback;
 mod output_source;
@@ -136,8 +138,7 @@ pub enum AudioCommand {
     Shutdown,
     SetVolume(f32),
     SetReplayGain(bool),
-    SetEqEnabled(bool),
-    SetEqGains([f32; 5]),
+    SetEqualizer(EqualizerSettings),
     QueueNext(String),
     ClearQueued,
     SetOutput(OutputConfig),

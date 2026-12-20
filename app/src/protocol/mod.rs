@@ -18,6 +18,7 @@ pub enum Request {
         position_ms: f64,
     },
     Volume(f64),
+    Equalizer(orca_services::types::EqualizerSettings),
     Folder(String),
     FolderPreview {
         root: String,
@@ -147,6 +148,7 @@ pub struct Settings {
     pub sidebar_pages: Vec<String>,
     pub gapless: bool,
     pub replaygain: bool,
+    pub equalizer: orca_services::types::EqualizerSettings,
     pub output: orca_services::types::OutputPreference,
     pub auto_artwork: bool,
     pub icon_sidebar: bool,
@@ -191,6 +193,7 @@ impl Default for Settings {
             .collect(),
             gapless: true,
             replaygain: false,
+            equalizer: Default::default(),
             output: Default::default(),
             auto_artwork: false,
             icon_sidebar: true,

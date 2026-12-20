@@ -3,6 +3,7 @@ import { AppState, LibraryState, PlayerState, PreferencesState, DialogState } fr
 import { Icons } from "icons.slint";
 import { IconButton, TextButton, ToggleSwitch, AccentSlider, ActionFocus } from "controls.slint";
 import { SettingRow, SectionHeading, ShortcutRow } from "settings_controls.slint";
+import { EqualizerPanel } from "equalizer.slint";
 export component AudioSettings inherits VerticalLayout {
     in property<int> tab;
     spacing: 16px;
@@ -116,7 +117,7 @@ export component AudioSettings inherits VerticalLayout {
             }
         }
     }
-    if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("Sound processing ReplayGain normalize loudness",LibraryState.search): SectionHeading {
+    if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("Sound processing ReplayGain normalize loudness Equalizer EQ preamp bass treble",LibraryState.search): SectionHeading {
         text: "Sound processing";
     }
     if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("ReplayGain normalize playback track loudness",LibraryState.search): SettingRow {
@@ -132,4 +133,5 @@ export component AudioSettings inherits VerticalLayout {
             }
         }
     }
+    if (root.tab==5 || LibraryState.search!="") && PreferencesState.setting-matches("Equalizer EQ sound processing frequency bass treble preamp preset",LibraryState.search): EqualizerPanel {}
 }

@@ -5,11 +5,32 @@ pub(super) fn verify(case: &mut UiCase) {
     let window = &case.window;
 
     let pixels = &mut case.pixels;
-    let (font_tx, _font_rx) = std::sync::mpsc::channel();
+    let (font_tx, font_rx) = std::sync::mpsc::channel();
     controllers::preferences::install(ui, font_tx, Rc::new(Timer::default()));
     ui.preferences().set_font_path("".into());
     ui.preferences().set_font_family("".into());
     ui.shell().set_view("settings".into());
+    ui.library().set_search("Equalizer".into());
+    ui.preferences().set_eq_enabled(true);
+    ui.preferences().set_eq_bass(6.0);
+    ui.preferences().set_eq_low_mid(3.0);
+    ui.preferences().set_eq_preamp(-6.0);
+    ui.preferences().invoke_equalizer_changed();
+    let equalizer = controllers::preferences::settings_from_ui(ui).equalizer;
+    assert!(
+        matches!(font_rx.try_recv(), Ok(crate::protocol::Request::Equalizer(settings)) if settings == equalizer)
+    );
+    assert!(equalizer.enabled);
+    assert_eq!(equalizer.gains, [6.0, 3.0, 0.0, 0.0, 0.0]);
+    window.draw_if_needed(|renderer| {
+        renderer.render(pixels, 1280);
+    });
+    screenshot(pixels, "equalizer-settings");
+    let mut restored = controllers::preferences::settings_from_ui(ui);
+    restored.equalizer = Default::default();
+    controllers::preferences::apply_settings(ui, restored);
+    assert!(!ui.preferences().get_eq_enabled());
+    assert_eq!(ui.preferences().get_eq_bass(), 0.0);
     ui.player().set_output_choices(
         Rc::new(slint::VecModel::from(vec![
             crate::OutputChoice {

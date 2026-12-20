@@ -1,6 +1,6 @@
+use super::equalizer::{EqControl, EqSource};
 use super::output_source::PlaybackSink as Sink;
 use super::VISUALIZER_BUFFER_SIZE;
-use biquad::{Biquad, Coefficients, DirectForm1, ToHertz, Type};
 use lofty::{config::ParseOptions, file::TaggedFileExt, probe::Probe, tag::ItemKey};
 use rodio::{Decoder, Source};
 use std::{
@@ -11,8 +11,6 @@ use std::{
     },
     time::Duration,
 };
-const EQ_BAND_FREQUENCIES_HZ: [f32; 5] = [60.0, 230.0, 910.0, 3600.0, 14000.0];
-const EQ_Q: f32 = 0.707;
 const VISUALIZER_SAMPLES_PER_PEAK: usize = 1024;
 
 pub(super) fn track_sample_rate(path: &str) -> Result<u32, String> {
@@ -151,68 +149,6 @@ impl<S: Source<Item = f32>> Source for TransitionSource<S> {
     }
 }
 
-struct EqSource<S: Source<Item = f32>> {
-    inner: S,
-    filters: Vec<Vec<DirectForm1<f32>>>,
-    channels: usize,
-    channel_cursor: usize,
-}
-
-impl<S: Source<Item = f32>> EqSource<S> {
-    fn new(inner: S, gains_db: [f32; 5]) -> Self {
-        let channels = inner.channels().max(1) as usize;
-        let sample_rate_hz = inner.sample_rate() as f32;
-
-        let coefficients = EQ_BAND_FREQUENCIES_HZ
-            .iter()
-            .zip(gains_db.iter())
-            .filter_map(|(freq_hz, gain_db)| {
-                Coefficients::<f32>::from_params(
-                    Type::PeakingEQ(*gain_db),
-                    sample_rate_hz.hz(),
-                    freq_hz.hz(),
-                    EQ_Q,
-                )
-                .ok()
-            })
-            .collect::<Vec<_>>();
-
-        let filters = (0..channels)
-            .map(|_| {
-                coefficients
-                    .iter()
-                    .map(|coeff| DirectForm1::<f32>::new(*coeff))
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>();
-
-        Self {
-            inner,
-            filters,
-            channels,
-            channel_cursor: 0,
-        }
-    }
-
-    fn process_sample(&mut self, sample: f32) -> f32 {
-        let channel_index = self.channel_cursor % self.channels;
-        let mut out = sample;
-        for filter in self.filters[channel_index].iter_mut() {
-            out = filter.run(out);
-        }
-        self.channel_cursor = (self.channel_cursor + 1) % self.channels;
-        out
-    }
-}
-
-impl<S: Source<Item = f32>> Iterator for EqSource<S> {
-    type Item = f32;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|sample| self.process_sample(sample))
-    }
-}
-
 struct VisualizerSource<S: Source<Item = f32>> {
     inner: S,
     peaks: Arc<Mutex<std::collections::VecDeque<f32>>>,
@@ -276,39 +212,10 @@ impl<S: Source<Item = f32>> Source for VisualizerSource<S> {
     }
 }
 
-impl<S: Source<Item = f32>> Source for EqSource<S> {
-    fn current_span_len(&self) -> Option<usize> {
-        self.inner.current_span_len()
-    }
-
-    fn channels(&self) -> u16 {
-        self.inner.channels()
-    }
-
-    fn sample_rate(&self) -> u32 {
-        self.inner.sample_rate()
-    }
-
-    fn total_duration(&self) -> Option<Duration> {
-        self.inner.total_duration()
-    }
-
-    fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
-        for channel_filters in &mut self.filters {
-            for filter in channel_filters {
-                filter.reset_state();
-            }
-        }
-        self.channel_cursor = 0;
-        self.inner.try_seek(pos)
-    }
-}
-
 pub(super) fn create_track_source(
     path: &str,
     start_pos: Duration,
-    eq_enabled: bool,
-    eq_gains: [f32; 5],
+    equalizer: &Arc<EqControl>,
     replaygain: &Arc<AtomicBool>,
     visualizer: &Arc<Mutex<std::collections::VecDeque<f32>>>,
     on_start: Option<Box<dyn FnOnce(u64) + Send>>,
@@ -341,11 +248,7 @@ pub(super) fn create_track_source(
     };
     let vis_source = VisualizerSource::new(gain_source, Arc::clone(visualizer));
 
-    let eq_source: Box<dyn Source<Item = f32> + Send> = if eq_enabled {
-        Box::new(EqSource::new(vis_source, eq_gains))
-    } else {
-        Box::new(vis_source)
-    };
+    let eq_source = EqSource::new(vis_source, Arc::clone(equalizer));
 
     if let Some(cb) = on_start {
         let duration_for_callback = total_duration_ms;
@@ -356,7 +259,7 @@ pub(super) fn create_track_source(
             })),
         ))
     } else {
-        Ok((total_duration_ms, eq_source))
+        Ok((total_duration_ms, Box::new(eq_source)))
     }
 }
 
@@ -364,14 +267,12 @@ pub(super) fn load_track_into_sink(
     sink: &Sink,
     path: &str,
     start_pos: Duration,
-    eq_enabled: bool,
-    eq_gains: [f32; 5],
+    equalizer: &Arc<EqControl>,
     replaygain: &Arc<AtomicBool>,
     visualizer: &Arc<Mutex<std::collections::VecDeque<f32>>>,
 ) -> Result<u64, String> {
-    let (duration, source) = create_track_source(
-        path, start_pos, eq_enabled, eq_gains, replaygain, visualizer, None,
-    )?;
+    let (duration, source) =
+        create_track_source(path, start_pos, equalizer, replaygain, visualizer, None)?;
     sink.clear();
     sink.append(source)?;
     Ok(duration)
@@ -449,8 +350,7 @@ mod replaygain_tests {
             let (_, mut source) = create_track_source(
                 path,
                 Duration::ZERO,
-                false,
-                [0.0; 5],
+                &Arc::new(EqControl::default()),
                 &enabled,
                 &visualizer,
                 None,

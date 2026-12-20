@@ -236,7 +236,7 @@ export global PlayerState {
     out property<string> output-format-label: output-rate>0 ? (output-rate/1000.0)+" kHz · "+output-channels+" ch · "+output-sample-format : "No active output";
     out property<string> output-rate-path: output-open && output-source-rate>0 ? (output-source-rate==output-rate ? "Native sample rate" : (output-source-rate/1000.0)+" kHz → "+(output-rate/1000.0)+" kHz") : "";
     out property<string> processing-summary: !output-open ? "No active processing" : output-active-unprocessed ? "Integer PCM · DSP bypassed" : "32-bit float processing";
-    out property<string> processing-controls: !output-open ? "" : output-active-unprocessed ? "App volume fixed at 100%; use device volume" : "App volume "+round(volume*100)+"% · "+(PreferencesState.replaygain ? "ReplayGain enabled" : "ReplayGain off");
+    out property<string> processing-controls: !output-open ? "" : output-active-unprocessed ? "App volume fixed at 100%; use device volume" : "App volume "+round(volume*100)+"% · "+(PreferencesState.replaygain ? "ReplayGain enabled" : "ReplayGain off")+" · "+(PreferencesState.eq-enabled ? "EQ enabled" : "EQ off");
     out property<string> audio-tooltip: (output-open ? output-mode-label+"\n"+output-format-label : output-mode-label)+"\nClick for audio details";
     callback refresh-outputs();
     callback retry-output();
@@ -325,6 +325,14 @@ export global PreferencesState {
     callback romanization-language(string,bool);
     in-out property <bool> show-tooltips: true;
     in-out property <bool> replaygain: false;
+    in-out property<bool> eq-enabled: false;
+    in-out property<float> eq-bass: 0;
+    in-out property<float> eq-low-mid: 0;
+    in-out property<float> eq-mid: 0;
+    in-out property<float> eq-high-mid: 0;
+    in-out property<float> eq-treble: 0;
+    in-out property<float> eq-preamp: 0;
+    callback equalizer-changed();
     in-out property <bool> dynamic-accent: true;
     in-out property <bool> blurred-background: false;
     in-out property <string> full-player-background: "dimmed-artwork";
