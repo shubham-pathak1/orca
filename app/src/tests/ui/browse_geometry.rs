@@ -31,7 +31,9 @@ fn long_artist_credit_elides_as_one_line_and_keeps_visible_links() {
             renderer.render(&mut pixels, 1280);
         });
         pixels
-            .chunks_exact(1280)
+            .as_chunks::<1280>()
+            .0
+            .iter()
             .skip(288)
             .take(18)
             .flat_map(|row| row[76..248].iter().copied())
