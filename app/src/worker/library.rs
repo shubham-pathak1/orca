@@ -1,7 +1,8 @@
 //! Run the service request loop and coordinate catalog, playback and scan state.
 use super::observation::PlaybackObservation;
+use super::scanning::ScanCoordinator;
 use super::state::{AutomaticArtworkControl, CatalogState, PlaybackState};
-use super::{catalog_letter_index, metadata, shutdown_state};
+use super::{catalog_letter_index, metadata, playlists, shutdown_state};
 use crate::jobs::LatestJob;
 use crate::persistence::{read_json, write_json};
 use crate::{
@@ -97,12 +98,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
     };
     let mut catalog = CatalogState::default();
     let mut saved = Instant::now();
-    let mut last_revision = 0;
-    let mut library_change_pending = false;
-    let mut initial_statistics = true;
     let mut session_save_failed = false;
-    let mut pending_scans = std::collections::VecDeque::<String>::new();
-    let mut active_scan = None;
     let _ = events.send(Event::Modes(
         playback.navigation.shuffle,
         playback.navigation.repeat,
@@ -137,27 +133,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
             }
         }
     }
-    let mut watcher = crate::watcher::LibraryWatcher::new()
-        .map_err(|error| {
-            let _ = events.send(Event::Error(format!(
-                "Folder watching unavailable: {error}"
-            )));
-        })
-        .ok();
-    let roots = backend.library_roots().unwrap_or_default();
-    if let Some(watcher) = watcher.as_mut() {
-        for error in watcher.sync(&roots) {
-            let _ = events.send(Event::Error(error));
-        }
-    }
-    let mut available_roots: std::collections::HashSet<_> = roots
-        .into_iter()
-        .filter(|root| std::path::Path::new(root).is_dir())
-        .collect();
-    pending_scans.extend(available_roots.iter().cloned());
-    let mut checked_roots = Instant::now();
-    let mut reconcile = true;
-    let mut pending_source_removals = 0usize;
+    let mut scans = ScanCoordinator::new(&backend, &events);
     let mut window_open = true;
     let mut deferred_request = None;
     let _ = events.send(Event::Ready);
@@ -260,57 +236,23 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         ))?;
                         session.volume = value.clamp(0.0, 1.0) as f32;
                     }
-                    Request::Folder(folder) if !pending_scans.contains(&folder) => {
-                        pending_scans.push_back(folder);
-                    }
+                    Request::Folder(folder) => scans.enqueue(folder),
                     Request::FolderPreview {
                         root,
                         current,
                         adding,
                         revision,
-                    } => {
-                        let root = std::path::Path::new(&root)
-                            .canonicalize()
-                            .map_err(|e| e.to_string())?
-                            .to_string_lossy()
-                            .into_owned();
-                        let current = std::path::Path::new(&current)
-                            .canonicalize()
-                            .map_err(|e| e.to_string())?
-                            .to_string_lossy()
-                            .into_owned();
-                        let adding = adding
-                            && !backend.library_roots()?.iter().any(|existing| {
-                                std::path::Path::new(existing).canonicalize().ok()
-                                    == std::path::Path::new(&root).canonicalize().ok()
-                            });
-                        let nodes =
-                            backend.folder_children(&current, adding.then_some(root.as_str()))?;
-                        if adding && root == current && nodes.is_empty() {
-                            let root = backend.add_folder_with_rules(&root, &[])?;
-                            requeue_interrupted_scan(&mut active_scan, &mut pending_scans);
-                            if !pending_scans.contains(&root) {
-                                pending_scans.push_back(root);
-                            }
-                            reconcile = true;
-                        } else {
-                            let _ = events.send(Event::FolderChildren {
-                                root,
-                                current,
-                                adding,
-                                open: true,
-                                revision,
-                                nodes,
-                            });
-                        }
-                    }
+                    } => scans.preview_folder(
+                        &mut backend,
+                        &events,
+                        root,
+                        current,
+                        adding,
+                        revision,
+                    )?,
                     Request::AddFolder(root, rules) => {
                         let root = backend.add_folder_with_rules(&root, &rules)?;
-                        requeue_interrupted_scan(&mut active_scan, &mut pending_scans);
-                        if !pending_scans.contains(&root) {
-                            pending_scans.push_back(root);
-                        }
-                        reconcile = true;
+                        scans.source_edited(root);
                     }
                     Request::SetFolderRule {
                         root,
@@ -318,35 +260,10 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         mode,
                         revision,
                     } => {
-                        backend.set_folder_rule(&path, &mode)?;
-                        requeue_interrupted_scan(&mut active_scan, &mut pending_scans);
-                        if !pending_scans.contains(&root) {
-                            pending_scans.push_back(root.clone());
-                        }
-                        reconcile = true;
-                        let nodes = backend.folder_children(
-                            &std::path::Path::new(&path)
-                                .parent()
-                                .unwrap_or(std::path::Path::new(&root))
-                                .to_string_lossy(),
-                            None,
-                        )?;
-                        let current = std::path::Path::new(&path)
-                            .parent()
-                            .unwrap_or(std::path::Path::new(&root))
-                            .to_string_lossy()
-                            .into_owned();
-                        let _ = events.send(Event::FolderChildren {
-                            root,
-                            current,
-                            adding: false,
-                            open: false,
-                            revision,
-                            nodes,
-                        });
+                        scans.set_folder_rule(&mut backend, &events, root, path, mode, revision)?
                     }
                     Request::Reconcile => {
-                        reconcile = true;
+                        scans.request_reconcile();
                         if !playback.path.is_empty() {
                             if let Ok(track) = backend.track(&playback.path) {
                                 let _ = events.send(Event::Now(track));
@@ -368,18 +285,15 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         }
                     }
                     Request::SourceChanged => {
-                        reconcile = true;
-                        pending_source_removals = pending_source_removals.saturating_sub(1);
+                        scans.source_changed();
                     }
                     Request::CollectionDraft(value) => {
                         let _ = events.send(Event::CollectionDraft(value));
                     }
                     Request::Refresh => {
-                        reconcile = true;
+                        scans.request_reconcile();
                         for folder in backend.library_roots()? {
-                            if !pending_scans.contains(&folder) {
-                                pending_scans.push_back(folder);
-                            }
+                            scans.enqueue(folder);
                         }
                     }
                     Request::SuspendWindow => {
@@ -427,9 +341,8 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             let removing = request.removes_source();
                             if removing {
                                 backend.cancel_and_join_scan();
-                                requeue_interrupted_scan(&mut active_scan, &mut pending_scans);
                                 // A rejected enqueue also emits a completion.
-                                pending_source_removals += 1;
+                                scans.source_removal_started();
                             }
                             operation_dispatch::enqueue(&operations, &events, request);
                         }
@@ -479,65 +392,16 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                             events.send(Event::PlaylistRangeLoaded(catalog.generation, token, ids));
                     }
                     Request::PlaylistChoices(song_id) => {
-                        let groups = backend
-                            .groups("playlists", "")?
-                            .into_iter()
-                            .filter(|group| group.key != "liked")
-                            .collect();
-                        let selected = backend.song_playlist_ids(song_id)?;
-                        let _ = events.send(Event::PlaylistChoices(song_id, groups, selected));
+                        playlists::choices(&backend, &events, song_id)?
                     }
                     Request::LikedStatus(song_id) => {
-                        let liked = backend.is_song_liked(song_id)?;
-                        let _ = events.send(Event::LikedStatus(song_id, liked));
+                        playlists::liked_status(&backend, &events, song_id)?
                     }
                     Request::ToggleLiked(song_id) => {
-                        let liked = !backend.is_song_liked(song_id)?;
-                        backend.set_song_liked(song_id, liked)?;
-                        let _ = events.send(Event::LikedStatus(song_id, liked));
-                        let _ = events.send(Event::PlaylistChanged {
-                            change: orca_services::types::PlaylistChange::Membership,
-                            id: None,
-                        });
-                        reconcile = true;
+                        playlists::toggle_liked(&backend, &events, song_id, &mut scans)?
                     }
                     Request::Playlist(edit) => {
-                        let id = match &edit {
-                            orca_services::types::PlaylistEdit::Rename { id, .. }
-                            | orca_services::types::PlaylistEdit::Delete { id } => Some(*id),
-                            _ => None,
-                        };
-                        let editor_save = matches!(
-                            &edit,
-                            orca_services::types::PlaylistEdit::Create { .. }
-                                | orca_services::types::PlaylistEdit::Rename { .. }
-                        );
-                        let removed_likes = match &edit {
-                            orca_services::types::PlaylistEdit::RemoveMany {
-                                id: None,
-                                song_ids,
-                            } => song_ids.clone(),
-                            _ => Vec::new(),
-                        };
-                        let action = match backend.edit_playlist(edit) {
-                            Ok(action) => action,
-                            Err(error) => {
-                                let _ = events.send(Event::PlaylistFailed(error, editor_save));
-                                return Ok(());
-                            }
-                        };
-                        if matches!(
-                            action,
-                            orca_services::types::PlaylistChange::Membership
-                                | orca_services::types::PlaylistChange::Deleted
-                        ) {
-                            reconcile = true;
-                        }
-                        for song_id in removed_likes {
-                            let _ = events.send(Event::LikedStatus(song_id, false));
-                        }
-                        let _ = events.send(Event::PlaylistChanged { change: action, id });
-                        let _ = events.send(Event::Playlists(backend.groups("playlists", "")?));
+                        playlists::edit(&backend, &events, edit, &mut scans)?
                     }
                     Request::Equalizer(equalizer) if audio => {
                         backend.playback_command(PlaybackCommand::Equalizer(equalizer))?;
@@ -630,136 +494,10 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                 playback.publish_queue(&backend, &events, current);
             }
         }
-        if let Some(watcher) = watcher.as_mut() {
-            for folder in watcher.due() {
-                if !pending_scans.contains(&folder) {
-                    pending_scans.push_back(folder);
-                }
-            }
-        }
-        if checked_roots.elapsed() >= Duration::from_secs(5) {
-            checked_roots = Instant::now();
-            if let Ok(roots) = backend.library_roots() {
-                let present: std::collections::HashSet<_> = roots
-                    .iter()
-                    .filter(|root| std::path::Path::new(root).is_dir())
-                    .cloned()
-                    .collect();
-                if present != available_roots {
-                    for root in present.difference(&available_roots) {
-                        if !pending_scans.contains(root) && active_scan.as_ref() != Some(root) {
-                            pending_scans.push_back(root.clone());
-                        }
-                    }
-                    available_roots = present;
-                    reconcile = true;
-                }
-            }
-        }
-        if reconcile {
-            reconcile = false;
-            let roots = backend.library_roots().unwrap_or_default();
-            pending_scans.retain(|root| roots.contains(root));
-            if let Some(watcher) = watcher.as_mut() {
-                for error in watcher.sync(&roots) {
-                    let _ = events.send(Event::Error(error));
-                }
-            }
-            {
-                if playback.navigation.is_compact() {
-                    if let Some(query) = playback.navigation.context_query.as_ref() {
-                        if let Ok(ids) = backend.context_ids(query) {
-                            let current = if playback.path.is_empty() {
-                                &session.path
-                            } else {
-                                &playback.path
-                            };
-                            let current_id = backend.id_for_path(current).ok().flatten();
-                            playback.navigation.prune_compact(ids, current_id, |path| {
-                                backend.id_for_path(path).ok().flatten().is_some()
-                            });
-                        }
-                    }
-                } else {
-                    // Prune paths retained by a legacy session without loading
-                    // the full catalog into the playback state.
-                    let paths: std::collections::HashSet<_> = playback
-                        .navigation
-                        .order
-                        .iter()
-                        .chain(playback.navigation.manual.iter())
-                        .chain(playback.navigation.history.iter())
-                        .chain(playback.navigation.removed.iter())
-                        .chain(playback.navigation.played.iter())
-                        .cloned()
-                        .collect();
-                    let allowed = paths
-                        .into_iter()
-                        .filter(|path| backend.id_for_path(path).ok().flatten().is_some())
-                        .collect();
-                    playback.navigation.prune(&allowed);
-                }
-                if !playback.preloaded.is_empty() {
-                    let mut planned = playback.navigation.clone();
-                    let next = planned.next_available(
-                        &playback.path,
-                        false,
-                        true,
-                        |id| backend.path_for_id(id).ok().flatten(),
-                        |path| std::path::Path::new(path).is_file(),
-                    );
-                    if next.as_deref() == Some(&playback.preloaded)
-                        && backend
-                            .id_for_path(&playback.preloaded)
-                            .ok()
-                            .flatten()
-                            .is_some()
-                    {
-                        playback.planned_navigation = Some(planned);
-                    } else {
-                        let _ = cancel_preload(
-                            &mut playback.preloaded,
-                            &mut playback.planned_navigation,
-                            || {
-                                if audio {
-                                    backend.playback_command(PlaybackCommand::ClearQueued)
-                                } else {
-                                    Ok(())
-                                }
-                            },
-                        );
-                    }
-                }
-                if !playback.path.is_empty()
-                    && backend.id_for_path(&playback.path).ok().flatten().is_none()
-                {
-                    if audio {
-                        let _ = backend.playback_command(PlaybackCommand::Stop);
-                    }
-                    playback.stopping_removed = playback.path.clone();
-                    playback.path.clear();
-                    playback.requested.clear();
-                    playback.pending_session = None;
-                    playback.pending_plans.clear();
-                    playback.preloaded.clear();
-                    playback.planned_navigation = None;
-                    revision.fetch_add(1, Ordering::Relaxed);
-                    let _ = events.send(Event::Now(Track::default()));
-                }
-                let rows = playback
-                    .navigation
-                    .upcoming_limited(
-                        &playback.path,
-                        crate::navigation::QUEUE_PREVIEW_ROWS,
-                        |id| backend.path_for_id(id).ok().flatten(),
-                        |path| backend.id_for_path(path).ok().flatten(),
-                    )
-                    .into_iter()
-                    .filter_map(|p| backend.track(&p).ok())
-                    .collect();
-                let _ = events.send(Event::Queue(rows));
-                library_change_pending = true;
-            }
+        scans.poll_sources(&backend);
+        if scans.take_reconcile(&backend, &events) {
+            playback.reconcile_library(&backend, &session.path, audio, &revision, &events);
+            scans.library_changed();
         }
         match backend.snapshot() {
             Ok(mut snapshot) => {
@@ -783,41 +521,7 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                         gapless: settings.gapless,
                     },
                 );
-                let finished_scan = !snapshot.scanning && active_scan.take().is_some();
-                if snapshot.revision != last_revision {
-                    last_revision = snapshot.revision;
-                    library_change_pending = true;
-                }
-                if library_change_pending && !snapshot.scanning {
-                    library_change_pending = false;
-                    let _ =
-                        events.send(Event::Statistics(backend.statistics().unwrap_or_default()));
-                    if finished_scan {
-                        let _ = events.send(Event::LibraryScanned);
-                    }
-                    if !initial_statistics {
-                        let _ = events.send(Event::LibraryChanged);
-                    }
-                    initial_statistics = false;
-                }
-                if !snapshot.scanning && pending_source_removals == 0 {
-                    if finished_scan {
-                        reconcile = true;
-                    }
-                    if let Some(folder) = pending_scans.pop_front() {
-                        if let Err(error) = backend.start_scan(&folder) {
-                            let _ = events.send(Event::Error(error));
-                        } else {
-                            active_scan = Some(folder);
-                            if let Some(watcher) = watcher.as_mut() {
-                                let roots = backend.library_roots().unwrap_or_default();
-                                for error in watcher.sync(&roots) {
-                                    let _ = events.send(Event::Error(error));
-                                }
-                            }
-                        }
-                    }
-                }
+                scans.observe(&mut backend, &snapshot, &events);
                 if saved.elapsed() >= Duration::from_secs(2) {
                     if audio {
                         let (path, position, navigation) =
@@ -888,15 +592,4 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
     }
     backend.cancel_scan();
     backend.shutdown();
-}
-
-fn requeue_interrupted_scan(
-    active: &mut Option<String>,
-    pending: &mut std::collections::VecDeque<String>,
-) {
-    if let Some(root) = active.take() {
-        if !pending.contains(&root) {
-            pending.push_back(root);
-        }
-    }
 }
