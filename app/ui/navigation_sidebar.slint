@@ -1,0 +1,130 @@
+import { AppState, LibraryState, PreferencesState } from "state.slint";
+import { Icons } from "icons.slint";
+import { SidebarLogos } from "sidebar-logos.slint";
+import { IconButton, ActionFocus } from "controls.slint";
+
+export component NavigationSidebar inherits Rectangle {
+    Image {
+        x: 16px;
+        y: 14px;
+        width: 24px;
+        height: 24px;
+        source: AppState.display-dpr<=1 ? SidebarLogos.logo-24 : AppState.display-dpr<=1.25 ? SidebarLogos.logo-30 : AppState.display-dpr<=1.5 ? SidebarLogos.logo-36 : AppState.display-dpr<=2 ? SidebarLogos.logo-48 : AppState.display-dpr<=3 ? SidebarLogos.logo-72 : SidebarLogos.logo-96;
+        image-fit: contain;
+    }
+    if !PreferencesState.icon-sidebar: Text {
+        x: 44px;
+        y: 20px;
+        text: "Orca";
+        color: PreferencesState.ink;
+        font-size: 16px;
+        font-weight: 700;
+    }
+    VerticalLayout {
+        x: 8px;
+        y: 64px;
+        width: parent.width - 16px;
+        spacing: 0;
+        alignment: start;
+        for entry in [{
+            page: "songs",label: "Library",icon: Icons.library,shown: PreferencesState.sidebar-songs
+        },{
+            page: "artists",label: "Artists",icon: Icons.users,shown: PreferencesState.sidebar-artists
+        },{
+            page: "albums",label: "Albums",icon: Icons.disc,shown: PreferencesState.sidebar-albums
+        },{
+            page: "genres",label: "Genres",icon: Icons.genre,shown: PreferencesState.sidebar-genres
+        },{
+            page: "playlists",label: "Playlists",icon: Icons.list,shown: PreferencesState.sidebar-playlists
+        },{
+            page: "folders",label: "Folders",icon: Icons.folder,shown: PreferencesState.sidebar-folders
+        },{
+            page: "composers",label: "Composers",icon: Icons.composer,shown: PreferencesState.sidebar-composers
+        },{
+            page: "years",label: "Years",icon: Icons.calendar,shown: PreferencesState.sidebar-years
+        },{
+            page: "settings",label: "Settings",icon: Icons.settings,shown: true
+        }]: Rectangle {
+            height: entry.shown ? 44px : 0px;
+            if entry.shown: Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 40px;
+                border-width: AppState.keyboard-navigation && nav.has-focus ? 2px : 0px;
+                border-color: PreferencesState.ink;
+                accessible-role: button;
+                accessible-label: entry.label;
+                nav:=ActionFocus {
+                    activated=>{
+                        LibraryState.navigate-page(entry.page);
+                        LibraryState.browse();
+                    }
+                }
+                border-radius: 6px;
+                background: AppState.view==entry.page ? PreferencesState.ink.with-alpha(0.1216) : transparent;
+                Image {
+                    x: 12px;
+                    y: 10px;
+                    width: 20px;
+                    height: 20px;
+                    source: entry.icon;
+                    colorize: PreferencesState.ink;
+                    opacity: 0.65;
+                }
+                if !PreferencesState.icon-sidebar: Text {
+                    x: 40px;
+                    height: 40px;
+                    text: entry.label;
+                    color: PreferencesState.ink;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+                if PreferencesState.show-tooltips && PreferencesState.icon-sidebar: Tooltip {
+                    text: @markdown("\{entry.label}");
+                }
+                TouchArea {
+                    clicked=>{
+                        AppState.unfocus();
+                        LibraryState.navigate-page(entry.page);
+                        LibraryState.browse();
+                    }
+                }
+            }
+        }
+    }
+    IconButton {
+        label: "Add music folder";
+        x: 8px;
+        y: parent.height - 104px;
+        icon: Icons.folderPlus;
+        clicked => {
+            LibraryState.add-folder();
+        }
+    }
+    if LibraryState.folders.length>0: Rectangle {
+        x: 28px;
+        y: parent.height - 98px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: PreferencesState.ink;
+        Text {
+            text: LibraryState.folders.length;
+            color: PreferencesState.inverse-ink;
+            font-size: 9px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    IconButton {
+        label: "Refresh library";
+        x: 8px;
+        y: parent.height - 60px;
+        icon: Icons.refresh;
+        clicked => {
+            LibraryState.refresh();
+        }
+    }
+}

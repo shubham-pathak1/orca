@@ -5,16 +5,14 @@ import { SidebarLogos } from "sidebar-logos.slint";
 import { IconButton, TextButton, SearchField, AmbientBackground, ActionFocus } from "controls.slint";
 import { SongsView, CatalogView } from "library.slint";
 import { CatalogDetails } from "library_details.slint";
-import { AudioInfo } from "audio-info.slint";
+import { NavigationSidebar } from "navigation_sidebar.slint";
+import { DialogOverlays } from "dialog_overlays.slint";
 import { FoldersView } from "folders.slint";
 import { FullPlayer } from "players.slint";
 import { PlayerBar, PlayerDragArea } from "player_bar.slint";
 import { InlineLyricsPanel } from "player_lyrics.slint";
-import { QueuePanel, PlaylistPicker } from "player_panels.slint";
+import { QueuePanel } from "player_panels.slint";
 import { SettingsView } from "settings.slint";
-import { FolderReviewDialog } from "folder_review.slint";
-import { TrackMenu, PlaylistDialog, CollectionDialog, CollectionMenu, RemoveFolderDialog } from "dialogs.slint";
-import { MetadataEditor } from "metadata_editor.slint";
 import "assets/fonts/PlusJakartaSans-Regular.ttf";
 import "assets/fonts/PlusJakartaSans-SemiBold.ttf";
 import "assets/fonts/PlusJakartaSans-Bold.ttf";
@@ -139,134 +137,11 @@ export component OrcaWindow inherits Window {
                     shell.focus();
                 }
             }
-            Rectangle {
+            NavigationSidebar {
                 x: 0px;
                 y: 0px;
                 width: root.sidebar-width;
                 height: root.height;
-                Image {
-                    x: 16px;
-                    y: 14px;
-                    width: 24px;
-                    height: 24px;
-                    source: AppState.display-dpr<=1 ? SidebarLogos.logo-24 : AppState.display-dpr<=1.25 ? SidebarLogos.logo-30 : AppState.display-dpr<=1.5 ? SidebarLogos.logo-36 : AppState.display-dpr<=2 ? SidebarLogos.logo-48 : AppState.display-dpr<=3 ? SidebarLogos.logo-72 : SidebarLogos.logo-96;
-                    image-fit: contain;
-                }
-                if !PreferencesState.icon-sidebar: Text {
-                    x: 44px;
-                    y: 20px;
-                    text: "Orca";
-                    color: PreferencesState.ink;
-                    font-size: 16px;
-                    font-weight: 700;
-                }
-                VerticalLayout {
-                    x: 8px;
-                    y: 64px;
-                    width: parent.width - 16px;
-                    spacing: 0;
-                    alignment: start;
-                    for entry in [{
-                        page: "songs",label: "Library",icon: Icons.library,shown: PreferencesState.sidebar-songs
-                    },{
-                        page: "artists",label: "Artists",icon: Icons.users,shown: PreferencesState.sidebar-artists
-                    },{
-                        page: "albums",label: "Albums",icon: Icons.disc,shown: PreferencesState.sidebar-albums
-                    },{
-                        page: "genres",label: "Genres",icon: Icons.genre,shown: PreferencesState.sidebar-genres
-                    },{
-                        page: "playlists",label: "Playlists",icon: Icons.list,shown: PreferencesState.sidebar-playlists
-                    },{
-                        page: "folders",label: "Folders",icon: Icons.folder,shown: PreferencesState.sidebar-folders
-                    },{
-                        page: "composers",label: "Composers",icon: Icons.composer,shown: PreferencesState.sidebar-composers
-                    },{
-                        page: "years",label: "Years",icon: Icons.calendar,shown: PreferencesState.sidebar-years
-                    },{
-                        page: "settings",label: "Settings",icon: Icons.settings,shown: true
-                    }]: Rectangle {
-                        height: entry.shown ? 44px : 0px;
-                        if entry.shown: Rectangle {
-                            x: 0px;
-                            y: 0px;
-                            width: parent.width;
-                            height: 40px;
-                            border-width: AppState.keyboard-navigation && nav.has-focus ? 2px : 0px;
-                            border-color: PreferencesState.ink;
-                            accessible-role: button;
-                            accessible-label: entry.label;
-                            nav:=ActionFocus {
-                                activated=>{
-                                    LibraryState.navigate-page(entry.page);
-                                    LibraryState.browse();
-                                }
-                            }
-                            border-radius: 6px;
-                            background: AppState.view==entry.page ? PreferencesState.ink.with-alpha(0.1216) : transparent;
-                            Image {
-                                x: 12px;
-                                y: 10px;
-                                width: 20px;
-                                height: 20px;
-                                source: entry.icon;
-                                colorize: PreferencesState.ink;
-                                opacity: 0.65;
-                            }
-                            if !PreferencesState.icon-sidebar: Text {
-                                x: 40px;
-                                height: 40px;
-                                text: entry.label;
-                                color: PreferencesState.ink;
-                                font-size: 14px;
-                                vertical-alignment: center;
-                            }
-                            if PreferencesState.show-tooltips && PreferencesState.icon-sidebar: Tooltip {
-                                text: @markdown("\{entry.label}");
-                            }
-                            TouchArea {
-                                clicked=>{
-                                    AppState.unfocus();
-                                    LibraryState.navigate-page(entry.page);
-                                    LibraryState.browse();
-                                }
-                            }
-                        }
-                    }
-                }
-                IconButton {
-                    label: "Add music folder";
-                    x: 8px;
-                    y: parent.height - 104px;
-                    icon: Icons.folderPlus;
-                    clicked => {
-                        LibraryState.add-folder();
-                    }
-                }
-                if LibraryState.folders.length>0: Rectangle {
-                    x: 28px;
-                    y: parent.height - 98px;
-                    width: 16px;
-                    height: 16px;
-                    border-radius: 8px;
-                    background: PreferencesState.ink;
-                    Text {
-                        text: LibraryState.folders.length;
-                        color: PreferencesState.inverse-ink;
-                        font-size: 9px;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                }
-                IconButton {
-                    label: "Refresh library";
-                    x: 8px;
-                    y: parent.height - 60px;
-                    icon: Icons.refresh;
-                    clicked => {
-                        LibraryState.refresh();
-                    }
-                }
             }
             browse-area := Rectangle {
                 x: root.sidebar-width+20px;
@@ -488,127 +363,13 @@ export component OrcaWindow inherits Window {
             x: root.width - self.width;
             y: 0px;
         }
-        if DialogState.playlist-picker-open: TouchArea {
-            clicked=>{
-                DialogState.playlist-picker-open=false;
-            }
-        }
-        if DialogState.playlist-picker-open: PlaylistPicker {
-            dark: PlayerState.full-player && PreferencesState.full-player-dark;
-            x: DialogState.playlist-picker-x>0 ? clamp(DialogState.playlist-picker-x*1px - self.width/2+20px,16px,root.width - self.width - 16px) : root.width - self.width - 24px;
-            y: DialogState.playlist-picker-y>0 ? clamp(DialogState.playlist-picker-y*1px - self.height - 12px,16px,root.height - self.height - 16px) : PlayerState.full-player ? 104px : root.height - root.player-height - self.height - 12px;
-        }
-        if DialogState.menu-open || DialogState.menu-pending: TouchArea {
-            clicked => {
-                DialogState.dismiss-track-menu();
-            }
-        }
-        if DialogState.menu-open: TrackMenu {
-            x: clamp(DialogState.menu-x*1px,8px,root.width - self.width - 8px);
-            y: clamp(DialogState.menu-y*1px,8px,root.height - self.height - 8px);
-        }
-        if DialogState.audio-info-open: Rectangle {
-            background: #00000088;
-            TouchArea {
-                clicked=>{
-                    DialogState.audio-info-open=false;
-                }
-            }
-            AudioInfo {
-                x: (parent.width - self.width)/2;
-                y: (parent.height - self.height)/2;
-                width: min(480px,parent.width - 40px);
-                height: min(self.preferred-height,parent.height - 40px);
-            }
-        }
-        if DialogState.metadata-open: Rectangle {
-            background: #000000b8;
-            TouchArea {
-            }
-            MetadataEditor {
-                x: (parent.width - self.width)/2;
-                y: (parent.height - self.height)/2;
-                width: min(1000px,parent.width - 40px);
-                height: min(720px,parent.height - 40px);
-            }
-        }
-        if DialogState.collection-menu-open: TouchArea {
-            clicked=>{
-                DialogState.collection-menu-open=false;
-            }
-        }
-        if DialogState.collection-menu-open: CollectionMenu {
-            x: clamp(DialogState.collection-menu-x*1px,8px,root.width - self.width - 8px);
-            y: clamp(DialogState.collection-menu-y*1px,8px,root.height - self.height - 8px);
-        }
-        if DialogState.collection-dialog: Rectangle {
-            background: #000000b8;
-            TouchArea {
-            }
-            CollectionDialog {
-                width: min(440px,parent.width - 40px);
-                height: min(DialogState.collection-kind=="folders" ? 540px : 440px,parent.height - 40px);
-                x: (parent.width - self.width)/2;
-                y: (parent.height - self.height)/2;
-            }
-        }
-        if DialogState.playlist-dialog: Rectangle {
-            background: #000000b8;
-            TouchArea {
-            }
-            PlaylistDialog {
-                width: min(440px,parent.width - 40px);
-                x: (parent.width - self.width)/2;
-                y: (parent.height - self.height)/2;
-            }
-        }
-        if DialogState.folder-dialog: Rectangle {
-            background: #000000b8;
-            TouchArea {
-            }
-            FolderReviewDialog {
-                width: min(620px,parent.width - 40px);
-                height: min(max(340px,266px + DialogState.folder-choices.length * 52px),min(600px,parent.height - 32px));
-                x: (parent.width - self.width)/2;
-                y: (parent.height - self.height)/2;
-            }
-        }
-        if DialogState.folder-remove-open: Rectangle {
-            background: #000000b8;
-            TouchArea {
-            }
-            RemoveFolderDialog {
-                width: min(440px,parent.width - 40px);
-                x: (parent.width - self.width)/2;
-                y: (parent.height - self.height)/2;
-            }
-        }
-        if AppState.error!="": Rectangle {
-            x: root.sidebar-width+20px;
-            y: root.height - 156px;
-            width: min(650px,root.width - self.x - 20px);
-            height: 48px;
-            background: PreferencesState.light-theme ? #fff0ee : #292123;
-            border-color: PreferencesState.light-theme ? #b45e62 : #6f444a;
-            border-width: 1px;
-            border-radius: 6px;
-            Text {
-                x: 12px;
-                width: parent.width - 60px;
-                text: AppState.error;
-                color: PreferencesState.ink;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            IconButton {
-                label: "Close";
-                x: parent.width - 44px;
-                y: 4px;
-                icon: Icons.close;
-                clicked => {
-                    AppState.error="";
-                }
-            }
+        DialogOverlays {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            sidebar-width: root.sidebar-width;
+            player-height: root.player-height;
         }
     }
 }

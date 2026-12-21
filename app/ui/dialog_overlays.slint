@@ -1,0 +1,135 @@
+import { AppState, LibraryState, PlayerState, PreferencesState, DialogState } from "state.slint";
+import { IconButton } from "controls.slint";
+import { Icons } from "icons.slint";
+import { AudioInfo } from "audio-info.slint";
+import { PlaylistPicker } from "player_panels.slint";
+import { FolderReviewDialog } from "folder_review.slint";
+import { TrackMenu, PlaylistDialog, CollectionDialog, CollectionMenu, RemoveFolderDialog } from "dialogs.slint";
+import { MetadataEditor } from "metadata_editor.slint";
+
+export component DialogOverlays inherits Rectangle {
+    in property<length> sidebar-width;
+    in property<length> player-height;
+    if DialogState.playlist-picker-open: TouchArea {
+        clicked=>{
+            DialogState.playlist-picker-open=false;
+        }
+    }
+    if DialogState.playlist-picker-open: PlaylistPicker {
+        dark: PlayerState.full-player && PreferencesState.full-player-dark;
+        x: DialogState.playlist-picker-x>0 ? clamp(DialogState.playlist-picker-x*1px - self.width/2+20px,16px,root.width - self.width - 16px) : root.width - self.width - 24px;
+        y: DialogState.playlist-picker-y>0 ? clamp(DialogState.playlist-picker-y*1px - self.height - 12px,16px,root.height - self.height - 16px) : PlayerState.full-player ? 104px : root.height - root.player-height - self.height - 12px;
+    }
+    if DialogState.menu-open || DialogState.menu-pending: TouchArea {
+        clicked => {
+            DialogState.dismiss-track-menu();
+        }
+    }
+    if DialogState.menu-open: TrackMenu {
+        x: clamp(DialogState.menu-x*1px,8px,root.width - self.width - 8px);
+        y: clamp(DialogState.menu-y*1px,8px,root.height - self.height - 8px);
+    }
+    if DialogState.audio-info-open: Rectangle {
+        background: #00000088;
+        TouchArea {
+            clicked=>{
+                DialogState.audio-info-open=false;
+            }
+        }
+        AudioInfo {
+            x: (parent.width - self.width)/2;
+            y: (parent.height - self.height)/2;
+            width: min(480px,parent.width - 40px);
+            height: min(self.preferred-height,parent.height - 40px);
+        }
+    }
+    if DialogState.metadata-open: Rectangle {
+        background: #000000b8;
+        TouchArea {
+        }
+        MetadataEditor {
+            x: (parent.width - self.width)/2;
+            y: (parent.height - self.height)/2;
+            width: min(1000px,parent.width - 40px);
+            height: min(720px,parent.height - 40px);
+        }
+    }
+    if DialogState.collection-menu-open: TouchArea {
+        clicked=>{
+            DialogState.collection-menu-open=false;
+        }
+    }
+    if DialogState.collection-menu-open: CollectionMenu {
+        x: clamp(DialogState.collection-menu-x*1px,8px,root.width - self.width - 8px);
+        y: clamp(DialogState.collection-menu-y*1px,8px,root.height - self.height - 8px);
+    }
+    if DialogState.collection-dialog: Rectangle {
+        background: #000000b8;
+        TouchArea {
+        }
+        CollectionDialog {
+            width: min(440px,parent.width - 40px);
+            height: min(DialogState.collection-kind=="folders" ? 540px : 440px,parent.height - 40px);
+            x: (parent.width - self.width)/2;
+            y: (parent.height - self.height)/2;
+        }
+    }
+    if DialogState.playlist-dialog: Rectangle {
+        background: #000000b8;
+        TouchArea {
+        }
+        PlaylistDialog {
+            width: min(440px,parent.width - 40px);
+            x: (parent.width - self.width)/2;
+            y: (parent.height - self.height)/2;
+        }
+    }
+    if DialogState.folder-dialog: Rectangle {
+        background: #000000b8;
+        TouchArea {
+        }
+        FolderReviewDialog {
+            width: min(620px,parent.width - 40px);
+            height: min(max(340px,266px + DialogState.folder-choices.length * 52px),min(600px,parent.height - 32px));
+            x: (parent.width - self.width)/2;
+            y: (parent.height - self.height)/2;
+        }
+    }
+    if DialogState.folder-remove-open: Rectangle {
+        background: #000000b8;
+        TouchArea {
+        }
+        RemoveFolderDialog {
+            width: min(440px,parent.width - 40px);
+            x: (parent.width - self.width)/2;
+            y: (parent.height - self.height)/2;
+        }
+    }
+    if AppState.error!="": Rectangle {
+        x: root.sidebar-width+20px;
+        y: root.height - 156px;
+        width: min(650px,root.width - self.x - 20px);
+        height: 48px;
+        background: PreferencesState.light-theme ? #fff0ee : #292123;
+        border-color: PreferencesState.light-theme ? #b45e62 : #6f444a;
+        border-width: 1px;
+        border-radius: 6px;
+        Text {
+            x: 12px;
+            width: parent.width - 60px;
+            text: AppState.error;
+            color: PreferencesState.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        IconButton {
+            label: "Close";
+            x: parent.width - 44px;
+            y: 4px;
+            icon: Icons.close;
+            clicked => {
+                AppState.error="";
+            }
+        }
+    }
+}
