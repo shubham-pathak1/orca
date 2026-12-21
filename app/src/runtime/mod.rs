@@ -3,6 +3,7 @@
 mod artwork_scheduler;
 mod artwork_updates;
 mod catalog_events;
+mod editor_events;
 mod event_dispatch;
 mod layout;
 mod lyric_events;
