@@ -13,6 +13,8 @@ struct State<T> {
     draining: bool,
     shutdown: bool,
     epoch: u64,
+    producing: bool,
+    submitting: bool,
     submitted_until: Option<Instant>,
 }
 
@@ -20,6 +22,23 @@ struct State<T> {
 pub(crate) struct PcmQueue<T = f32> {
     state: Mutex<State<T>>,
     changed: Condvar,
+}
+
+/// Keeps consumed PCM pending until the render call has returned.
+pub(crate) struct Submission<'a, T> {
+    queue: &'a PcmQueue<T>,
+    epoch: u64,
+    duration: Duration,
+}
+
+impl<T> Drop for Submission<'_, T> {
+    fn drop(&mut self) {
+        let mut state = self.queue.state.lock().unwrap();
+        if state.epoch == self.epoch {
+            state.submitting = false;
+            state.submitted_until = Some(Instant::now() + self.duration);
+        }
+    }
 }
 impl<T> PcmQueue<T> {
     pub fn stop_worker(&self) {
@@ -34,13 +53,12 @@ impl<T: Copy + Default> PcmQueue<T> {
     }
     pub fn has_pending(&self) -> bool {
         let state = self.state.lock().unwrap();
-        !state.samples.is_empty()
+        state.producing
+            || state.submitting
+            || !state.samples.is_empty()
             || state
                 .submitted_until
                 .is_some_and(|end| Instant::now() < end)
-    }
-    pub fn submitted(&self, duration: Duration) {
-        self.state.lock().unwrap().submitted_until = Some(Instant::now() + duration);
     }
     pub fn set_active(&self, active: bool) {
         let mut state = self.state.lock().unwrap();
@@ -57,6 +75,8 @@ impl<T: Copy + Default> PcmQueue<T> {
         state.active = false;
         state.draining = false;
         state.samples.clear();
+        state.producing = false;
+        state.submitting = false;
         state.submitted_until = None;
         state.epoch = state.epoch.wrapping_add(1);
         self.changed.notify_all();
@@ -65,14 +85,28 @@ impl<T: Copy + Default> PcmQueue<T> {
         self.state.lock().unwrap().shutdown = true;
         self.changed.notify_all();
     }
-    pub fn read(&self, mut write: impl FnMut(T), length: usize) -> usize {
+    pub fn read(
+        &self,
+        mut write: impl FnMut(T),
+        length: usize,
+        submitted_duration: Duration,
+    ) -> Option<Submission<'_, T>> {
         let mut state = self.state.lock().unwrap();
         let consumed = length.min(state.samples.len());
         for _ in 0..length {
             write(state.samples.pop_front().unwrap_or_default());
         }
+        let submission = (consumed > 0).then(|| {
+            // Publish the reservation before releasing the queue lock.
+            state.submitting = true;
+            Submission {
+                queue: self,
+                epoch: state.epoch,
+                duration: submitted_duration,
+            }
+        });
         self.changed.notify_one();
-        consumed
+        submission
     }
 }
 
@@ -97,6 +131,7 @@ pub(crate) fn produce<T: Copy + Default + Send + 'static>(
                     if state.shutdown {
                         break;
                     }
+                    state.producing = true;
                     (state.epoch, chunk.len().min(capacity - state.samples.len()))
                 };
                 // Never hold the queue lock while decoding or accessing source controls.
@@ -104,8 +139,11 @@ pub(crate) fn produce<T: Copy + Default + Send + 'static>(
                     *sample = source.next().unwrap_or_default();
                 }
                 let mut state = queue.state.lock().unwrap();
-                if state.epoch == epoch && !state.shutdown {
-                    state.samples.extend(&chunk[..length]);
+                if state.epoch == epoch {
+                    state.producing = false;
+                    if !state.shutdown {
+                        state.samples.extend(&chunk[..length]);
+                    }
                 }
             }
         })
@@ -154,13 +192,14 @@ mod tests {
                 thread::yield_now();
                 continue;
             }
-            queue.read(
+            let _ = queue.read(
                 |sample| {
                     let mut bytes = [0; 4];
                     crate::integer_audio::encode_integer(sample, 32, 32, &mut bytes).unwrap();
                     actual.push(i32::from_le_bytes(bytes));
                 },
                 count,
+                Duration::ZERO,
             );
         }
         queue.stop();
@@ -181,7 +220,7 @@ mod tests {
         assert_eq!(queue.state.lock().unwrap().samples.len(), 512);
         queue.set_active(false);
         let mut samples = Vec::new();
-        queue.read(|sample| samples.push(sample), 600);
+        let _ = queue.read(|sample| samples.push(sample), 600, Duration::ZERO);
         assert!(samples[..512].iter().all(|v| *v == 0.5));
         assert!(samples[512..].iter().all(|v| *v == 0.0));
         queue.stop();
@@ -218,10 +257,35 @@ mod tests {
         let worker = produce(source, queue.clone(), 512, 2).unwrap();
         queue.set_active(true);
         started.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(
+            queue.has_pending(),
+            "decoding PCM counts as pending before it is published"
+        );
         queue.discard();
+        assert!(!queue.has_pending());
         release.send(()).unwrap();
         queue.stop();
         worker.join().unwrap();
         assert!(!queue.has_pending());
+    }
+
+    #[test]
+    fn consumed_pcm_remains_pending_until_submission_finishes() {
+        let queue = PcmQueue::<i32>::default();
+        queue.state.lock().unwrap().samples.extend([1, 2]);
+        let submission = queue.read(|_| {}, 2, Duration::ZERO);
+        assert_eq!(queue.queued_samples(), 0);
+        assert!(queue.has_pending());
+        drop(submission);
+        assert!(!queue.has_pending());
+
+        queue.state.lock().unwrap().samples.push_back(3);
+        let submission = queue.read(|_| {}, 1, Duration::from_secs(1));
+        queue.discard();
+        drop(submission);
+        assert!(
+            !queue.has_pending(),
+            "an invalidated submission cannot restore a discarded buffer"
+        );
     }
 }

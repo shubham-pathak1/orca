@@ -410,7 +410,7 @@ fn buffered_endpoint_handoff_preserves_samples_across_chunk_boundaries() {
                 }
                 thread::yield_now();
             }
-            queue.read(|value| captured.push(value), count);
+            let _ = queue.read(|value| captured.push(value), count, Duration::ZERO);
         }
         Ok(())
     })();

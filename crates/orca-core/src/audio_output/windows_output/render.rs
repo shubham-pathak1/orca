@@ -191,7 +191,7 @@ pub(super) fn render<T: Copy + Default + Send + 'static>(
                 return Err("WASAPI returned an invalid buffer size".into());
             }
             let mut chunks = buffer[..byte_count].chunks_exact_mut(bytes_per_sample);
-            let consumed = queue.read(
+            let submission = queue.read(
                 |sample| {
                     encode(
                         sample,
@@ -201,17 +201,14 @@ pub(super) fn render<T: Copy + Default + Send + 'static>(
                     )
                 },
                 available * channels as usize,
+                Duration::from_secs_f64(frames as f64 / format.get_samplespersec() as f64),
             );
-            if consumed > 0 {
-                queue.submitted(Duration::from_secs_f64(
-                    frames as f64 / format.get_samplespersec() as f64,
-                ));
-            }
             if available > 0 {
                 render
                     .write_to_device(available, &buffer[..byte_count], None)
                     .map_err(|e| e.to_string())?;
             }
+            drop(submission);
         }
         if active {
             let _ = client.stop_stream();
