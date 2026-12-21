@@ -1,0 +1,194 @@
+import { ListView } from "std-widgets.slint";
+import { AppState, LibraryState, PlayerState, LyricsState, PreferencesState, DialogState, Song, SongGridRow, CatalogGroup, ArtistCredit } from "state.slint";
+import { LineEdit } from "std-widgets.slint";
+import { IconButton, TextButton, SearchField, CoverImage, ActionFocus, TrackTitle } from "controls.slint";
+import { Icons } from "icons.slint";
+component RelatedAlbumCard inherits Rectangle {
+    in property<CatalogGroup> album;
+    in property<length> card-width;
+    min-width: root.card-width;
+    max-width: root.card-width;
+    min-height: (PreferencesState.browse-artwork ? root.card-width : 0px)+60px;
+    max-height: (PreferencesState.browse-artwork ? root.card-width : 0px)+60px;
+    accessible-role: button;
+    accessible-label: root.album.title;
+    album-focus:=ActionFocus {
+        enabled: root.album.key!="" && AppState.focus-layer=="browse";
+        activated=>{
+            LibraryState.open-group-on-page("albums",root.album.key,root.album.secondary,root.album.title);
+        }
+    }
+    border-width: AppState.keyboard-navigation && album-focus.has-focus ? 2px : 0px;
+    border-color: PreferencesState.ink;
+    if PreferencesState.browse-artwork && root.album.key!="": Rectangle {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: self.width;
+        border-radius: 3px;
+        clip: true;
+        CoverImage {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            artwork: root.album.cover;
+            missing: root.album.cover-missing;
+            image-fit: cover;
+        }
+    }
+    Text {
+        x: 8px;
+        y: PreferencesState.browse-artwork ? parent.width : 8px;
+        height: 20px;
+        width: parent.width - 16px;
+        text: root.album.title;
+        color: PreferencesState.ink;
+        font-size: 14px*PreferencesState.scale;
+        font-weight: 700;
+        overflow: elide;
+        if PreferencesState.show-tooltips && root.album.title!="": Tooltip {
+            text: @markdown("\{root.album.title}");
+        }
+    }
+    Text {
+        x: 8px;
+        y: (PreferencesState.browse-artwork ? parent.width : 8px)+20px;
+        height: 20px;
+        width: parent.width - 16px;
+        text: root.album.key!="" ? root.album.count+(root.album.count==1 ? " song" : " songs") : "";
+        color: PreferencesState.secondary-ink;
+        font-size: 12px*PreferencesState.scale;
+        font-weight: 500;
+        overflow: elide;
+    }
+    album-pointer:=TouchArea {
+        clicked=>{
+            if root.album.key!="" {
+                LibraryState.open-group-on-page("albums",root.album.key,root.album.secondary,root.album.title);
+            }
+        }
+    }
+    if PreferencesState.browse-artwork && root.album.key!="": IconButton {
+        label: (PlayerState.collection-playing("albums",root.album.key,root.album.secondary) ? "Pause " : "Play ")+root.album.title;
+        icon: PlayerState.collection-playing("albums",root.album.key,root.album.secondary) ? Icons.pause : Icons.play;
+        primary: true;
+        round: true;
+        opacity: PlayerState.collection-playing("albums",root.album.key,root.album.secondary) || album-pointer.has-hover || self.has-hover || (AppState.keyboard-navigation && (self.has-focus || album-focus.has-focus)) ? 1 : 0;
+        width: 36px;
+        height: 36px;
+        x: parent.width - 52px;
+        y: parent.width - 52px;
+        primary-background: PreferencesState.dynamic-accent ? root.album.accent : PreferencesState.ink;
+        primary-foreground: PreferencesState.dynamic-accent ? black : PreferencesState.inverse-ink;
+        clicked=>{
+            PlayerState.play-group(root.album,"albums");
+        }
+    }
+}
+
+export component RelatedAlbumsShelf inherits Rectangle {
+    private property<length> card-width: min(200px,max(128px,(root.width - 48px)/6));
+    private property<length> card-height: (PreferencesState.browse-artwork ? self.card-width : 0px)+60px;
+    out property<length> content-height: 36px+self.card-height;
+    Text {
+        x: 0px;
+        y: 0px;
+        width: root.width - (shelf.content-width>shelf.width ? 72px : 0px);
+        height: 28px;
+        text: AppState.view=="albums" ? "More by "+LibraryState.detail-secondary : "Albums";
+        color: PreferencesState.ink;
+        font-size: 18px;
+        font-weight: 700;
+        overflow: elide;
+    }
+    if shelf.content-width>shelf.width: IconButton {
+        label: "Previous albums";
+        x: root.width - 64px;
+        y: 0px;
+        width: 28px;
+        height: 28px;
+        icon-size: 16px;
+        icon: Icons.back;
+        enabled: shelf.content-x<0px;
+        clicked=>{
+            shelf.step(root.card-width*3+36px);
+        }
+    }
+    if shelf.content-width>shelf.width: IconButton {
+        label: "Next albums";
+        x: root.width - 28px;
+        y: 0px;
+        width: 28px;
+        height: 28px;
+        icon-size: 16px;
+        icon: Icons.forward;
+        enabled: shelf.content-x>-(shelf.content-width - shelf.width);
+        clicked=>{
+            shelf.step(-root.card-width*3 - 36px);
+        }
+    }
+    shelf:=Flickable {
+        x: 0px;
+        y: 36px;
+        width: root.width;
+        height: root.content-height - 36px;
+        content-width: max(self.width,LibraryState.related-albums.length*LibraryState.related-columns*(root.card-width + 12px));
+        content-height: self.height;
+        mouse-drag-pan-enabled: true;
+        function step(delta: length) {
+            self.content-x=clamp(self.content-x+delta,-max(0px,self.content-width - self.width),0px);
+        }
+        private property<length> row-width: LibraryState.related-columns*(root.card-width+12px);
+        private property<int> first: max(0,floor(-self.content-x/max(1px,self.row-width)) - 1);
+        private property<int> end: min(LibraryState.related-albums.length,ceil((-self.content-x+self.width)/max(1px,self.row-width))+1);
+        for offset in max(0,shelf.end - shelf.first): HorizontalLayout {
+            x: (shelf.first+offset)*shelf.row-width;
+            y: 0px;
+            width: shelf.row-width - 12px;
+            height: shelf.height;
+            spacing: 12px;
+            for album in LibraryState.related-albums[shelf.first+offset]: RelatedAlbumCard {
+                album: album;
+                card-width: root.card-width;
+            }
+        }
+    }
+}
+
+export component RelatedAlbumsGrid inherits Rectangle {
+    private property<length> card-width: min(176px,max(128px,(root.width - 12px*(LibraryState.related-columns - 1))/max(1,LibraryState.related-columns)));
+    private property<length> card-height: (PreferencesState.browse-artwork ? self.card-width : 0px)+60px;
+    // Keep the footer bounded as well as the sidebar; the list realizes only visible rows.
+    out property<length> content-height: 36px+min(480px,max(0px,LibraryState.related-albums.length*(self.card-height+12px) - 12px));
+    Text {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: 28px;
+        text: AppState.view=="albums" ? "More by "+LibraryState.detail-secondary : "Albums";
+        color: PreferencesState.ink;
+        font-size: 18px*PreferencesState.scale;
+        font-weight: 700;
+        overflow: elide;
+    }
+    list:=ListView {
+        x: 0px;
+        y: 36px;
+        width: root.width;
+        height: root.height - 36px;
+        horizontal-scrollbar-policy: always-off;
+        for row in LibraryState.related-albums: Rectangle {
+            height: root.card-height+12px;
+            HorizontalLayout {
+                height: root.card-height;
+                spacing: 12px;
+                alignment: start;
+                for album in row: RelatedAlbumCard {
+                    album: album;
+                    card-width: root.card-width;
+                }
+            }
+        }
+    }
+}

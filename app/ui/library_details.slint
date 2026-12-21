@@ -3,7 +3,8 @@ import { AppState, LibraryState, PlayerState, LyricsState, PreferencesState, Dia
 import { LineEdit } from "std-widgets.slint";
 import { IconButton, TextButton, SearchField, CoverImage, ActionFocus, TrackTitle } from "controls.slint";
 import { Icons } from "icons.slint";
-import { CollectionLink, ArtistLinks, TableHeader, AlphabetRail, SongTile, LikedCover, CatalogTile, RelatedAlbumsShelf, RelatedAlbumsGrid, SearchEmptyState } from "library_components.slint";
+import { CollectionLink, ArtistLinks, TableHeader, AlphabetRail, SongTile, LikedCover, CatalogTile, SearchEmptyState } from "library_components.slint";
+import { RelatedAlbumsShelf, RelatedAlbumsGrid } from "related_albums.slint";
 import { CatalogView, SongsView } from "library.slint";
 export component CatalogDetails inherits Rectangle {
     private property<bool> folders-selected: false;
