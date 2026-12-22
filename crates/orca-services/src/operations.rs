@@ -37,10 +37,29 @@ pub(super) fn run_with_stop(
 }
 
 fn path_key(path: &Path) -> String {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    // A missing file can still be inside an existing canonical library root.
+    let path = path
+        .ancestors()
+        .find_map(|ancestor| {
+            let canonical = ancestor.canonicalize().ok()?;
+            let suffix = path.strip_prefix(ancestor).ok()?;
+            Some(if suffix.as_os_str().is_empty() {
+                canonical
+            } else {
+                canonical.join(suffix)
+            })
+        })
+        .unwrap_or_else(|| path.to_path_buf());
     let value = path.to_string_lossy().replace('/', "\\");
     if cfg!(target_os = "windows") {
-        value.to_ascii_lowercase()
+        if let Some(unc) = value.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{unc}").to_ascii_lowercase()
+        } else {
+            value
+                .strip_prefix(r"\\?\")
+                .unwrap_or(&value)
+                .to_ascii_lowercase()
+        }
     } else {
         value
     }

@@ -228,6 +228,14 @@ pub(super) fn run(
             });
         }
         OperationRequest::RemoveSource { key } => {
+            // Metadata saves validate membership and upsert the same song row.
+            // Serialize removal with their entire read/write transaction.
+            let _guard = crate::media::METADATA_SAVE_LOCK
+                .lock()
+                .map_err(|_| "Metadata save lock unavailable")?;
+            if stop.is_some_and(|stop| stop.load(std::sync::atomic::Ordering::Relaxed)) {
+                return Err("Library source removal cancelled".into());
+            }
             let mut roots = backend.statistics()?.roots;
             let target = path_key(Path::new(key));
             if !roots.iter().any(|root| path_key(Path::new(root)) == target) {

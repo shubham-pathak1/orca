@@ -210,3 +210,49 @@ fn removing_source_preserves_files_other_roots_and_overlapping_sources() {
         .operation(&serde_json::json!({"action":"remove-source","key":f.0}).to_string())
         .is_err());
 }
+
+#[test]
+fn source_removal_waits_for_metadata_writes() {
+    let f = Fixture::new();
+    let backend = f.backend();
+    let root = f.0.join("music");
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("track.wav");
+    backend.conn.execute("INSERT INTO songs(path,title,artist,album,duration) VALUES(?1,'Song','Artist','Album',1000)", [path.to_str().unwrap()]).unwrap();
+    db::set_setting(
+        &backend.conn,
+        "library_scan_roots",
+        &serde_json::to_string(&[&root]).unwrap(),
+    )
+    .unwrap();
+    let (ready, ready_rx) = std::sync::mpsc::channel();
+    let (start, start_rx) = std::sync::mpsc::channel();
+    let (finished, finished_rx) = std::sync::mpsc::channel();
+    thread::scope(|scope| {
+        let f = &f;
+        scope.spawn(move || {
+            let backend = f.backend();
+            ready.send(()).unwrap();
+            start_rx.recv().unwrap();
+            finished
+                .send(backend.operation(
+                    &serde_json::json!({"action":"remove-source","key":root}).to_string(),
+                ))
+                .unwrap();
+        });
+        ready_rx.recv().unwrap();
+        let guard = crate::media::METADATA_SAVE_LOCK.lock().unwrap();
+        start.send(()).unwrap();
+        let blocked = finished_rx.recv_timeout(Duration::from_millis(100));
+        drop(guard);
+        assert!(matches!(
+            blocked,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
+        finished_rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+    });
+    assert!(backend.track(path.to_str().unwrap()).is_err());
+}

@@ -38,7 +38,7 @@ struct MetadataRecovery {
 fn recovery_path(directory: &Path) -> std::path::PathBuf {
     directory.join("metadata-save-recovery.json")
 }
-static METADATA_SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(super) static METADATA_SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub(super) fn recover_metadata(
     conn: &rusqlite::Connection,
     directory: &Path,
@@ -332,6 +332,7 @@ impl Backend {
         let _guard = METADATA_SAVE_LOCK
             .lock()
             .map_err(|_| "Metadata save lock unavailable")?;
+        self.track(path)?;
         recover_metadata_locked(&self.conn, &self.data_dir)?;
         let removed_cover = self
             .conn
