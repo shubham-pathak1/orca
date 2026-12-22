@@ -304,3 +304,27 @@ fn version_two_adds_query_indexes_without_repeating_duplicate_cleanup() {
         MIN_READER_VERSION
     );
 }
+
+#[test]
+fn edited_lyrics_migration_recovers_previous_tag_saves() {
+    let mut conn = legacy();
+    migrate(&mut conn).unwrap();
+    conn.execute_batch(
+        "UPDATE songs SET lyrics='Saved in tag' WHERE id=1;
+        INSERT INTO lyrics(song_path, lyrics_text) VALUES('song.flac','Saved in tag');
+        DELETE FROM orca_schema_migrations WHERE revision=14;
+        ALTER TABLE lyrics DROP COLUMN edited;",
+    )
+    .unwrap();
+    migrate(&mut conn).unwrap();
+    assert_eq!(
+        crate::db::get_edited_lyrics(&conn, "song.flac").as_deref(),
+        Some("Saved in tag")
+    );
+    conn.execute(
+        "UPDATE songs SET lyrics='Changed externally' WHERE id=1",
+        [],
+    )
+    .unwrap();
+    assert!(crate::db::get_edited_lyrics(&conn, "song.flac").is_none());
+}

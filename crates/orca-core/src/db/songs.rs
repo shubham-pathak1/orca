@@ -186,7 +186,7 @@ fn save_tagged_song(
         tx.execute("UPDATE songs SET artwork_url='DELETED',artwork_preview_url='DELETED',artwork_thumb_url='DELETED' WHERE path=?1", [&song.path]).map_err(|e| e.to_string())?;
     }
     if let Some((lyrics, removed)) = lyrics {
-        super::set_lyrics_with_suppression(&tx, &song.path, lyrics, removed)?;
+        super::cache::set_edited_lyrics(&tx, &song.path, lyrics, removed)?;
     }
     tx.commit().map_err(|e| e.to_string())
 }

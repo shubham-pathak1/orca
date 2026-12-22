@@ -17,6 +17,7 @@ const ALBUM_ARTWORK_KEY_MIGRATION: i64 = 10;
 const ALBUM_FOLDER_CACHE_MIGRATION: i64 = 11;
 const LITERAL_COMMA_ARTISTS_MIGRATION: i64 = 12;
 const LITERAL_ALBUM_NAMES_MIGRATION: i64 = 13;
+const EDITED_LYRICS_MIGRATION: i64 = 14;
 const LIKES_PREVIEW_VERSION: i64 = 3;
 const LIKES_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS liked_songs (
     song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
@@ -190,6 +191,21 @@ fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
         tx.execute(
             "INSERT INTO orca_schema_migrations(revision) VALUES(?1)",
             [LYRICS_SUPPRESSION_MIGRATION],
+        )?;
+    }
+    let edited_lyrics_applied = tx.execute(
+        "INSERT OR IGNORE INTO orca_schema_migrations(revision) VALUES(?1)",
+        [EDITED_LYRICS_MIGRATION],
+    )? != 0;
+    if edited_lyrics_applied {
+        ensure_column(&tx, "lyrics", "edited", "INTEGER NOT NULL DEFAULT 0")?;
+        ensure_column(&tx, "songs", "lyrics", "TEXT")?;
+        // Previous metadata saves wrote the same text into the cache and tag.
+        tx.execute(
+            "UPDATE lyrics SET edited=1 WHERE suppressed=0 AND trim(lyrics_text)<>''
+             AND EXISTS(SELECT 1 FROM songs WHERE path=lyrics.song_path
+                        AND trim(songs.lyrics)=trim(lyrics.lyrics_text))",
+            [],
         )?;
     }
     let composer_applied: bool = tx.query_row(
@@ -513,7 +529,8 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS lyrics (
             song_path TEXT PRIMARY KEY,
             lyrics_text TEXT NOT NULL,
-            suppressed INTEGER NOT NULL DEFAULT 0
+            suppressed INTEGER NOT NULL DEFAULT 0,
+            edited INTEGER NOT NULL DEFAULT 0
         );
 CREATE TABLE IF NOT EXISTS playlists (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

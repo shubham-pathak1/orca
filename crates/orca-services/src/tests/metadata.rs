@@ -205,10 +205,18 @@ fn saved_editor_cover_is_embedded_and_invalid_cover_does_not_change_the_file() {
         fetched
     );
     drop(reopened);
-    fs::remove_file(path.with_extension("lrc")).unwrap();
     draft["lyrics"] = serde_json::json!("Restored lyrics");
     b.save_metadata(&draft.to_string()).unwrap();
     assert_eq!(b.lyrics(path.to_str().unwrap()).unwrap(), "Restored lyrics");
+    assert_eq!(
+        f.backend().lyrics(path.to_str().unwrap()).unwrap(),
+        "Restored lyrics"
+    );
+    assert_eq!(
+        fs::read_to_string(path.with_extension("lrc")).unwrap(),
+        "[00:01.00]Old sidecar lyrics"
+    );
+    fs::remove_file(path.with_extension("lrc")).unwrap();
     assert!(b
         .track(path.to_str().unwrap())
         .unwrap()

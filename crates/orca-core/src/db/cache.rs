@@ -28,6 +28,17 @@ pub fn get_lyrics(conn: &Connection, song_path: &str) -> Option<String> {
     .ok()
 }
 
+pub fn get_edited_lyrics(conn: &Connection, song_path: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT l.lyrics_text FROM lyrics l JOIN songs s ON s.path=l.song_path
+         WHERE l.song_path=?1 AND l.edited=1 AND l.suppressed=0
+             AND trim(l.lyrics_text)=trim(s.lyrics)",
+        [song_path],
+        |row| row.get(0),
+    )
+    .ok()
+}
+
 pub fn set_lyrics(conn: &Connection, song_path: &str, lyrics_text: &str) -> Result<(), String> {
     set_lyrics_with_suppression(conn, song_path, lyrics_text, false)
 }
@@ -47,10 +58,30 @@ pub fn set_lyrics_with_suppression(
     lyrics_text: &str,
     suppressed: bool,
 ) -> Result<(), String> {
+    store_lyrics(conn, song_path, lyrics_text, suppressed, false)
+}
+
+pub(super) fn set_edited_lyrics(
+    conn: &Connection,
+    song_path: &str,
+    lyrics_text: &str,
+    suppressed: bool,
+) -> Result<(), String> {
+    store_lyrics(conn, song_path, lyrics_text, suppressed, true)
+}
+
+fn store_lyrics(
+    conn: &Connection,
+    song_path: &str,
+    lyrics_text: &str,
+    suppressed: bool,
+    edited: bool,
+) -> Result<(), String> {
     conn.execute(
-        "INSERT INTO lyrics (song_path, lyrics_text, suppressed) VALUES (?1, ?2, ?3)
-         ON CONFLICT(song_path) DO UPDATE SET lyrics_text = excluded.lyrics_text, suppressed = excluded.suppressed",
-        params![song_path, lyrics_text, suppressed],
+        "INSERT INTO lyrics (song_path, lyrics_text, suppressed, edited) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(song_path) DO UPDATE SET lyrics_text = excluded.lyrics_text,
+             suppressed = excluded.suppressed, edited = excluded.edited",
+        params![song_path, lyrics_text, suppressed, edited],
     )
     .map_err(|error| error.to_string())?;
     Ok(())

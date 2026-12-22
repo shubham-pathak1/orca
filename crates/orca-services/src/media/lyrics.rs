@@ -148,6 +148,11 @@ impl Backend {
         if db::lyrics_suppressed(&self.conn, path) {
             return Ok(String::new());
         }
+        if let Some(value) =
+            db::get_edited_lyrics(&self.conn, path).filter(|s| !s.trim().is_empty())
+        {
+            return Ok(original_lyrics(&value));
+        }
         let local = Path::new(path).with_extension("lrc");
         if let Ok(value) = read_text(&local, 1024 * 1024) {
             let value = value.trim_start_matches('\u{feff}');
