@@ -146,8 +146,12 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
                             }
                             Err(error) => {
                                 let mut state = self.thread_state.lock().unwrap();
-                                state.output.error = error.clone();
-                                state.output.switching = false;
+                                state.output = crate::audio_output::OutputStatus {
+                                    config: self.requested_output.clone(),
+                                    revision: state.output.revision,
+                                    error: error.clone(),
+                                    ..Default::default()
+                                };
                                 drop(state);
                                 report_playback_error(&self.thread_state, "output", &error, true);
                                 self.retry_unprocessed = Some(config);
@@ -308,19 +312,19 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
         force_default: bool,
     ) -> CommandOutcome {
         self.requested_output = config.clone();
+        if !force_default && self.output.is_some() {
+            let state = self.thread_state.lock().unwrap();
+            if state.output.config == config && state.output.error.is_empty() {
+                return CommandOutcome::Skip;
+            }
+        }
         let revision = {
             let mut state = self.thread_state.lock().unwrap();
             state.output.revision = state.output.revision.wrapping_add(1);
             state.output.revision
         };
-        if !force_default
-            && self.output.is_some()
-            && self.thread_state.lock().unwrap().output.config == config
-        {
-            self.thread_state.lock().unwrap().output.error.clear();
-            return CommandOutcome::Skip;
-        }
         self.deferred_next = None;
+        self.processed_next = None;
         let was_playing = self.playing;
         let resume_position = self.position_base_ms.saturating_add(
             self.track_started_at
