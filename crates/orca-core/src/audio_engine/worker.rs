@@ -15,6 +15,8 @@ use std::{
 };
 mod commands;
 mod routing;
+#[cfg(test)]
+mod tests;
 
 const PLAYBACK_POLL_INTERVAL_MS: u64 = 80;
 
@@ -173,6 +175,31 @@ where
                 None
             }
         };
+        PlaybackWorker::new(
+            thread_state,
+            thread_tx,
+            thread_vis,
+            replaygain,
+            rx,
+            event_callback,
+            output,
+        )
+        .run();
+    });
+
+    (tx, state, visualizer, handle)
+}
+
+impl<F: Fn(&str, u64)> PlaybackWorker<F> {
+    fn new(
+        thread_state: Arc<Mutex<PlaybackState>>,
+        thread_tx: mpsc::Sender<AudioCommand>,
+        thread_vis: Arc<Mutex<std::collections::VecDeque<f32>>>,
+        replaygain: Arc<AtomicBool>,
+        rx: mpsc::Receiver<AudioCommand>,
+        event_callback: Option<F>,
+        output: Option<OutputHandle>,
+    ) -> Self {
         let mixer = output
             .as_ref()
             .map(|handle| handle.mixer().clone())
@@ -190,31 +217,7 @@ where
         };
         let primary = Sink::connect_new(&mixer, output_format);
         let secondary = Sink::connect_new(&mixer, output_format);
-
-        let current_path: Option<String> = None;
-        let source_generation = 0u64;
-        let position_base_ms: u64 = 0;
-        let track_started_at: Option<Instant> = None;
-
-        let fading_out_sink: Option<Sink> = None;
-        let fade_start: Option<Instant> = None;
-        let fade_duration: Duration = Duration::from_secs(0);
-
-        let playing = false;
-        let equalizer = Arc::new(EqControl::default());
-        let global_volume = 1.0f32;
-        let requested_output = OutputConfig::default();
-        let pending_command = None;
-        let recovery_notice: Option<String> = None;
-        let negotiated_rate = None;
-        let deferred_next: Option<String> = None;
-        let processed_next: Option<(String, u64)> = None;
-        #[cfg(windows)]
-        let retry_unprocessed: Option<OutputConfig> = None;
-        #[cfg(windows)]
-        let shared_track_start = None;
-
-        let worker = PlaybackWorker {
+        Self {
             thread_state,
             thread_tx,
             thread_vis,
@@ -226,34 +229,29 @@ where
             output_format,
             primary,
             secondary,
-            current_path,
-            source_generation,
-            position_base_ms,
-            track_started_at,
-            fading_out_sink,
-            fade_start,
-            fade_duration,
-            playing,
-            equalizer,
-            global_volume,
-            requested_output,
-            pending_command,
-            recovery_notice,
-            negotiated_rate,
-            deferred_next,
-            processed_next,
+            current_path: None,
+            source_generation: 0,
+            position_base_ms: 0,
+            track_started_at: None,
+            fading_out_sink: None,
+            fade_start: None,
+            fade_duration: Duration::ZERO,
+            playing: false,
+            equalizer: Arc::new(EqControl::default()),
+            global_volume: 1.0,
+            requested_output: OutputConfig::default(),
+            pending_command: None,
+            recovery_notice: None,
+            negotiated_rate: None,
+            deferred_next: None,
+            processed_next: None,
             #[cfg(windows)]
-            retry_unprocessed,
+            retry_unprocessed: None,
             #[cfg(windows)]
-            shared_track_start,
-        };
-        worker.run();
-    });
+            shared_track_start: None,
+        }
+    }
 
-    (tx, state, visualizer, handle)
-}
-
-impl<F: Fn(&str, u64)> PlaybackWorker<F> {
     fn run(mut self) {
         loop {
             let msg = if self.pending_command.is_some() {

@@ -2,6 +2,62 @@
 use super::*;
 
 impl<F: Fn(&str, u64)> PlaybackWorker<F> {
+    /// Prepare the replacement before touching the live sink or endpoint.
+    fn replace_current_track(&mut self, position: Duration) -> Result<u64, String> {
+        let path = self.current_path.as_deref().ok_or("No current track")?;
+        let (duration, source) = create_track_source(
+            path,
+            position,
+            &self.equalizer,
+            &self.replaygain,
+            &self.thread_vis,
+            None,
+        )?;
+        let replacement = Sink::connect_new(&self.mixer, self.output_format);
+        replacement.pause();
+        replacement.set_volume(self.global_volume);
+        replacement.append(source)?;
+        self.discard_current_sink(replacement);
+        Ok(duration)
+    }
+
+    fn discard_current_sink(&mut self, replacement: Sink) {
+        self.source_generation = self.source_generation.wrapping_add(1);
+        self.deferred_next = None;
+        self.processed_next = None;
+        if let Some(output) = &self.output {
+            output.discard_pending();
+        }
+        self.primary.stop();
+        self.primary = replacement;
+    }
+
+    /// The frontend has already discarded its queue plan. If its audio is
+    /// still attached and rebuilding failed, pause instead of playing it.
+    fn discard_failed_queue_edit(&mut self) {
+        self.deferred_next = None;
+        if self
+            .processed_next
+            .as_ref()
+            .is_some_and(|(_, generation)| *generation == self.source_generation)
+        {
+            if let Some(start) = self.track_started_at.take() {
+                self.position_base_ms = self
+                    .position_base_ms
+                    .saturating_add(start.elapsed().as_millis() as u64);
+            }
+            let replacement = Sink::connect_new(&self.mixer, self.output_format);
+            self.discard_current_sink(replacement);
+            self.playing = false;
+            let mut state = self.thread_state.lock().unwrap();
+            if state.duration_ms > 0 {
+                self.position_base_ms = self.position_base_ms.min(state.duration_ms);
+            }
+            state.position_ms = self.position_base_ms;
+            state.is_playing = false;
+        }
+    }
+
     pub(super) fn handle(&mut self, prepared: PreparedCommand) -> CommandOutcome {
         let PreparedCommand {
             cmd,
@@ -184,33 +240,26 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
                 if self.playing || self.current_path.is_none() {
                     return CommandOutcome::Skip;
                 }
-                if buffered {
-                    let Some(path) = self.current_path.as_deref() else {
-                        return CommandOutcome::Skip;
-                    };
+                if self.output.is_none() {
+                    return CommandOutcome::Skip;
+                }
+                if buffered || self.primary.empty() {
+                    let deferred = self.deferred_next.clone();
                     let queued = self
                         .processed_next
-                        .take()
-                        .filter(|(_, generation)| *generation == self.source_generation);
-                    self.output.as_ref().unwrap().discard_pending();
-                    self.source_generation = self.source_generation.wrapping_add(1);
-                    self.primary.stop();
-                    self.primary = Sink::connect_new(&self.mixer, self.output_format);
-                    self.primary.set_volume(self.global_volume);
+                        .as_ref()
+                        .filter(|(_, generation)| *generation == self.source_generation)
+                        .cloned();
                     // Reset discards the device's outstanding buffer on pause.
                     // Resume from the frozen position, not the producer's
                     // decoded-ahead position, so those samples are not skipped.
-                    if let Err(error) = load_track_into_sink(
-                        &self.primary,
-                        path,
-                        Duration::from_millis(self.position_base_ms),
-                        &self.equalizer,
-                        &self.replaygain,
-                        &self.thread_vis,
-                    ) {
+                    if let Err(error) =
+                        self.replace_current_track(Duration::from_millis(self.position_base_ms))
+                    {
                         report_playback_error(&self.thread_state, "resume", &error, false);
                         return CommandOutcome::Skip;
                     }
+                    self.deferred_next = deferred;
                     if let Some((next, _)) = queued {
                         match append_queued_track(
                             &self.primary,
@@ -244,50 +293,21 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
                     .map(|state| state.duration_ms)
                     .unwrap_or_default();
                 let seek_result = if buffered || clear_queued_on_seek {
-                    self.current_path
-                        .as_deref()
-                        .ok_or_else(|| "No current track".to_string())
-                        .and_then(|path| {
-                            load_track_into_sink(
-                                &self.primary,
-                                path,
-                                pos,
-                                &self.equalizer,
-                                &self.replaygain,
-                                &self.thread_vis,
-                            )
-                            .map(|_| ())
-                        })
+                    self.replace_current_track(pos).map(|_| ())
                 } else {
                     self.primary
                         .try_seek(pos)
                         .map_err(|e| e.to_string())
                         .or_else(|seek_error| {
-                            let Some(path) = self.current_path.as_deref() else {
-                                return Err(seek_error);
-                            };
-
                             // Some decoders cannot seek in place. Rebuild only for those.
-                            load_track_into_sink(
-                                &self.primary,
-                                path,
-                                pos,
-                                &self.equalizer,
-                                &self.replaygain,
-                                &self.thread_vis,
-                            )
-                            .map(|_| ())
-                            .map_err(|_| seek_error)
+                            self.replace_current_track(pos)
+                                .map(|_| ())
+                                .map_err(|_| seek_error)
                         })
                 };
 
                 match seek_result {
                     Ok(()) => {
-                        if clear_queued_on_seek && !buffered {
-                            // A queued source may have sent a start event while
-                            // the sink was being rebuilt for this seek.
-                            self.source_generation = self.source_generation.wrapping_add(1);
-                        }
                         self.position_base_ms = pos.as_millis() as u64;
                         self.track_started_at = self.playing.then(Instant::now);
                         if self.playing {
@@ -303,6 +323,9 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
                         }
                     }
                     Err(e) => {
+                        if clear_queued_on_seek {
+                            self.discard_failed_queue_edit();
+                        }
                         report_playback_error(&self.thread_state, "seek", &e.to_string(), false)
                     }
                 }
@@ -344,21 +367,13 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
             AudioCommand::ClearQueued => {
                 // Preserve the audio thread's current state, including a Resume
                 // that the frontend has not observed yet.
-                self.source_generation = self.source_generation.wrapping_add(1);
-                if let Some(path) = self.current_path.as_deref() {
+                if self.current_path.is_some() {
                     let position = self.position_base_ms.saturating_add(
                         self.track_started_at
                             .map(|start| start.elapsed().as_millis() as u64)
                             .unwrap_or(0),
                     );
-                    match load_track_into_sink(
-                        &self.primary,
-                        path,
-                        Duration::from_millis(position),
-                        &self.equalizer,
-                        &self.replaygain,
-                        &self.thread_vis,
-                    ) {
+                    match self.replace_current_track(Duration::from_millis(position)) {
                         Ok(duration) => {
                             self.primary.set_volume(self.global_volume);
                             if self.playing {
@@ -374,16 +389,24 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
                                 state.is_playing = self.playing;
                             }
                         }
-                        Err(error) => report_playback_error(
-                            &self.thread_state,
-                            "queue",
-                            &error.to_string(),
-                            false,
-                        ),
+                        Err(error) => {
+                            self.discard_failed_queue_edit();
+                            report_playback_error(&self.thread_state, "queue", &error, false);
+                        }
                     }
                 }
             }
             AudioCommand::QueueNext(path) => {
+                if self.deferred_next.as_ref() == Some(&path)
+                    || self
+                        .processed_next
+                        .as_ref()
+                        .is_some_and(|(next, generation)| {
+                            next == &path && *generation == self.source_generation
+                        })
+                {
+                    return CommandOutcome::Skip;
+                }
                 self.deferred_next = None;
                 self.processed_next = None;
                 #[cfg(windows)]
@@ -431,7 +454,7 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
                 }
                 self.current_path = Some(path.clone());
                 self.position_base_ms = 0;
-                self.track_started_at = Some(Instant::now());
+                self.track_started_at = self.playing.then(Instant::now);
                 let rate = track_sample_rate(&path).unwrap_or_default();
                 if let Ok(mut s) = self.thread_state.lock() {
                     s.output.source_sample_rate = rate;
@@ -439,7 +462,7 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
                     s.advance_track_generation();
                     s.duration_ms = d;
                     s.position_ms = 0;
-                    s.is_playing = true;
+                    s.is_playing = self.playing;
                 }
                 if let Some(ref cb) = self.event_callback {
                     cb("track-transitioned", 0);

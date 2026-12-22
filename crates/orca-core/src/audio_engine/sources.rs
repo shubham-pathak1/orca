@@ -124,10 +124,11 @@ impl<S: Source<Item = f32>> TransitionSource<S> {
 impl<S: Source<Item = f32>> Iterator for TransitionSource<S> {
     type Item = f32;
     fn next(&mut self) -> Option<Self::Item> {
+        let sample = self.inner.next()?;
         if let Some(cb) = self.callback.take() {
             cb();
         }
-        self.inner.next()
+        Some(sample)
     }
 }
 

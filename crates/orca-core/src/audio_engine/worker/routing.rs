@@ -272,9 +272,6 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
             AudioCommand::Play(_)
                 | AudioCommand::LoadPaused(_, _)
                 | AudioCommand::PlayCrossfade(_, _)
-                | AudioCommand::Seek(_)
-                | AudioCommand::SeekTrack { .. }
-                | AudioCommand::ClearQueued
         ) {
             self.deferred_next = None;
             if let Some(handle) = self.output.as_ref() {
