@@ -3,7 +3,9 @@ use super::*;
 
 impl<F: Fn(&str, u64)> PlaybackWorker<F> {
     pub(super) fn prepare(&mut self, mut cmd: AudioCommand) -> Preparation {
-        cmd = cmd.begin_tracked(&self.thread_state);
+        cmd = cmd
+            .begin_tracked(&self.thread_state)
+            .resolve_toggle(self.playing);
         let queued_transition = matches!(
             &cmd,
             AudioCommand::PlayQueued(_, _) | AudioCommand::Advance(_)

@@ -126,6 +126,7 @@ pub enum AudioCommand {
     PlayQueued(String, u64), // Deferred exclusive-rate transition, guarded by source generation.
     LoadPaused(String, Duration),
     PlayCrossfade(String, Duration),
+    Toggle,
     Pause,
     Resume,
     Seek(Duration),
@@ -147,6 +148,14 @@ pub enum AudioCommand {
 }
 
 impl AudioCommand {
+    fn resolve_toggle(self, playing: bool) -> Self {
+        match self {
+            Self::Toggle if playing => Self::Pause,
+            Self::Toggle => Self::Resume,
+            command => command,
+        }
+    }
+
     fn begin_tracked(self, state: &Arc<Mutex<PlaybackState>>) -> Self {
         match self {
             Self::TrackedPlay { path, id, advance } => {
@@ -168,6 +177,17 @@ impl AudioCommand {
 #[cfg(test)]
 mod error_reporting_tests {
     use super::*;
+    #[test]
+    fn toggles_are_resolved_against_the_worker_state() {
+        assert!(matches!(
+            AudioCommand::Toggle.resolve_toggle(true),
+            AudioCommand::Pause
+        ));
+        assert!(matches!(
+            AudioCommand::Toggle.resolve_toggle(false),
+            AudioCommand::Resume
+        ));
+    }
     #[test]
     fn targeted_seek_expires_when_the_active_track_changes() {
         let seek = AudioCommand::SeekTrack {

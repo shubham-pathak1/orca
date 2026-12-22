@@ -99,6 +99,7 @@ impl Backend {
                 path: path.into(),
                 position_ms: value.clamp(0.0, 86_400_000.0) as u64,
             },
+            "toggle" => PlaybackCommand::Toggle,
             "pause" => PlaybackCommand::Pause,
             "resume" => PlaybackCommand::Resume,
             "stop" => PlaybackCommand::Stop,
@@ -148,6 +149,7 @@ impl Backend {
                 validate_path(&path)?;
                 AudioCommand::LoadPaused(path, Duration::from_millis(position_ms.min(86_400_000)))
             }
+            PlaybackCommand::Toggle => AudioCommand::Toggle,
             PlaybackCommand::Pause => AudioCommand::Pause,
             PlaybackCommand::Resume => AudioCommand::Resume,
             PlaybackCommand::Stop => AudioCommand::Stop,

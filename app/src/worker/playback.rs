@@ -262,11 +262,7 @@ impl PlaybackState {
                     }) && (snapshot.duration_ms == 0
                         || snapshot.position_ms < snapshot.duration_ms)
                     {
-                        return backend.playback_command(if snapshot.playing {
-                            PlaybackCommand::Pause
-                        } else {
-                            PlaybackCommand::Resume
-                        });
+                        return backend.playback_command(PlaybackCommand::Toggle);
                     }
                 }
                 let ids = backend.context_ids(&collection)?;
@@ -316,12 +312,7 @@ impl PlaybackState {
     ) -> Result<(), String> {
         match action {
             PlayerAction::Toggle if audio => {
-                let snapshot = backend.snapshot()?;
-                backend.playback_command(if snapshot.playing {
-                    PlaybackCommand::Pause
-                } else {
-                    PlaybackCommand::Resume
-                })?;
+                backend.playback_command(PlaybackCommand::Toggle)?;
             }
             PlayerAction::Shuffle => {
                 cancel_preload(&mut self.preloaded, &mut self.planned_navigation, || {

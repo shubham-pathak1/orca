@@ -248,7 +248,7 @@ pub(super) fn run<F: Fn(&str, u64)>(
             },
         };
         if let Some(command) = command {
-            let command = command.begin_tracked(state);
+            let command = command.begin_tracked(state).resolve_toggle(player.playing);
             if command.is_stale_seek(player.path.as_deref()) {
                 continue;
             }
@@ -304,6 +304,7 @@ pub(super) fn run<F: Fn(&str, u64)>(
                     state.is_playing = false;
                     Ok(())
                 }
+                AudioCommand::Resume if player.playing => Ok(()),
                 AudioCommand::Resume
                 | AudioCommand::Seek(_)
                 | AudioCommand::SeekTrack { .. }

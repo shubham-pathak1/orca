@@ -42,6 +42,7 @@ pub enum PlaybackCommand {
         path: String,
         position_ms: u64,
     },
+    Toggle,
     Pause,
     Resume,
     Stop,

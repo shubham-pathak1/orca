@@ -21,6 +21,7 @@ impl<F: Fn(&str, u64)> PlaybackWorker<F> {
             AudioCommand::Advance(_) => {
                 unreachable!("automatic starts are normalized above")
             }
+            AudioCommand::Toggle => unreachable!("toggle normalized above"),
             AudioCommand::DefaultOutputChanged => {} // Normalized above.
             AudioCommand::Shutdown => return CommandOutcome::Shutdown,
             AudioCommand::SetOutput(config) => return self.switch_output(config, force_default),
