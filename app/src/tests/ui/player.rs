@@ -91,6 +91,10 @@ pub(super) fn verify(case: &mut UiCase) {
     window.draw_if_needed(|renderer| {
         renderer.render(pixels, 1280);
     });
+    ui.library().set_catalog_loading(true);
+    ui.library().invoke_playlist_selection("start".into(), 0);
+    assert!(!ui.library().get_playlist_selection_mode());
+    ui.library().set_catalog_loading(false);
     click(window, 878.0, 323.0);
     assert!(ui.library().get_playlist_selection_mode());
     click(window, 300.0, 362.0);

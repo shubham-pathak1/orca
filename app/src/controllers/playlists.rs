@@ -36,6 +36,11 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
             {
                 return;
             }
+            if ids.row_count() == 0 || ui.library().get_catalog_loading() {
+                drop(pending);
+                ui.library().invoke_playlist_selection("cancel".into(), 0);
+                return;
+            }
             let (_, mut chosen) = pending.take().unwrap();
             chosen.extend(ids.iter());
             ui.library()
@@ -65,6 +70,9 @@ pub(crate) fn install(ui: &OrcaWindow, tx: Sender<Request>) {
         let tx = tx.clone();
         ui.library().on_playlist_selection(move |action, song_id| {
             let Some(ui) = weak.upgrade() else { return };
+            if action != "cancel" && ui.library().get_catalog_loading() {
+                return;
+            }
             if matches!(
                 action.as_str(),
                 "start" | "cancel" | "toggle" | "drag-start"

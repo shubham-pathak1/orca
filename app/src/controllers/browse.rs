@@ -107,7 +107,8 @@ pub(crate) fn install(
                     || old.key != query.key
                     || old.secondary != query.secondary
             });
-            if changed && ui.library().get_playlist_selection_mode() {
+            // Even a refresh of the same query can change row positions.
+            if ui.library().get_playlist_selection_mode() {
                 ui.library().invoke_playlist_selection("cancel".into(), 0);
             }
             if detail_changed && view == "settings" {

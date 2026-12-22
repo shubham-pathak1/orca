@@ -383,8 +383,9 @@ pub(super) fn run_library_loop(worker: LibraryWorker) {
                                 .get(first..=last)
                                 .unwrap_or_default()
                                 .iter()
-                                .filter_map(|id| i32::try_from(*id).ok())
-                                .collect()
+                                .map(|id| i32::try_from(*id))
+                                .collect::<Result<Vec<_>, _>>()
+                                .unwrap_or_default()
                         } else {
                             Vec::new()
                         };
