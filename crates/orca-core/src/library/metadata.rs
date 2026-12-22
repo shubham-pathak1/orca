@@ -7,7 +7,7 @@ use lofty::{
     probe::Probe,
     tag::{ItemValue, Tag, TagItem, TagType},
 };
-use std::{fs, path::Path};
+use std::path::Path;
 
 // Lofty 0.21 maps advisory to ID3/MP4, but leaves this Vorbis field unknown.
 pub(super) fn advisory_value(tag: &Tag) -> Option<&str> {
@@ -251,27 +251,7 @@ pub fn update_collection_name_checked(
 }
 
 fn read_cover(path: &Path) -> Result<Picture, String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    fs::File::open(path)
-        .map_err(|e| e.to_string())?
-        .take(16 * 1024 * 1024 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() > 16 * 1024 * 1024 {
-        return Err("Cover image exceeds 16 MB".into());
-    }
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(256 * 1024 * 1024);
-    reader.limits(limits);
-    reader
-        .decode()
-        .map_err(|e| format!("Invalid cover image: {e}"))?;
+    let (bytes, _) = crate::artwork_cache::read_cover_file(path)?;
     let mut picture =
         Picture::from_reader(&mut std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     picture.set_pic_type(PictureType::CoverFront);

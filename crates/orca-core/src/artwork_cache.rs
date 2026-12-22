@@ -13,6 +13,32 @@ pub struct ArtworkPaths {
     pub preview: String,
 }
 
+pub fn read_cover_file(path: &Path) -> Result<(Vec<u8>, image::ImageFormat), String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .map_err(|error| error.to_string())?
+        .take(16 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() > 16 * 1024 * 1024 {
+        return Err("Cover image exceeds 16 MB".into());
+    }
+    let mut reader = image::ImageReader::new(Cursor::new(&bytes))
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?;
+    let format = reader.format().ok_or("Invalid cover image format")?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    reader
+        .decode()
+        .map_err(|error| format!("Invalid cover image: {error}"))?;
+    Ok((bytes, format))
+}
+
 pub fn persist_artwork(
     artwork_dir: &Path,
     bytes: &[u8],
@@ -105,6 +131,22 @@ fn artwork_hash(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::artwork_hash;
+
+    #[test]
+    fn oversized_cover_files_are_rejected_before_decoding() {
+        let path =
+            std::env::temp_dir().join(format!("orca-oversized-cover-{}.png", std::process::id()));
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        file.set_len(16 * 1024 * 1024 + 1).unwrap();
+        drop(file);
+        let result = super::read_cover_file(&path);
+        std::fs::remove_file(path).unwrap();
+        assert!(result.unwrap_err().contains("16 MB"));
+    }
 
     #[test]
     fn artwork_hash_is_content_based() {

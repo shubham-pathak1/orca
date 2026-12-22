@@ -5,7 +5,7 @@ use crate::{
 };
 use orca_core::db;
 use serde_json::json;
-use std::{fs, path::Path};
+use std::path::Path;
 
 pub(super) fn run(
     backend: &Backend,
@@ -49,12 +49,8 @@ pub(super) fn run(
             let cover = match edit.cover.as_deref() {
                 Some("") => Some((String::new(), String::new())),
                 Some(file) => {
-                    image::image_dimensions(file)
-                        .map_err(|e| format!("Could not read cover: {e}"))?;
-                    let bytes = fs::read(file).map_err(|e| e.to_string())?;
-                    let format = image::guess_format(&bytes).map_err(|e| e.to_string())?;
-                    image::load_from_memory_with_format(&bytes, format)
-                        .map_err(|e| format!("Could not decode cover: {e}"))?;
+                    let (bytes, format) =
+                        orca_core::artwork_cache::read_cover_file(Path::new(file))?;
                     let paths = orca_core::artwork_cache::persist_artwork(
                         &backend.data_dir.join("artwork"),
                         &bytes,
